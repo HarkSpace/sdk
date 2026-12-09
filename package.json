@@ -57,7 +57,7 @@
     "type": "git",
     "url": "https://github.com/Metric-OMM/metric-sdk.git"
   },
-  "metricPeripheryRef": "ac20306598840275ea7277527196a888e46dbab9",
+  "metricPeripheryRef": "d833bf1df663c4d170b7bb083ae5d0aca2dfa7a3",
   "dependencies": {
     "viem": "^2.x"
   },

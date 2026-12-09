@@ -245,6 +245,11 @@ export const MetricOmmPoolLiquidityAdderAbi = [
     type: "error",
   },
   {
+    inputs: [],
+    name: "UnexpectedEth",
+    type: "error",
+  },
+  {
     inputs: [
       {
         internalType: "uint256",
@@ -477,6 +482,187 @@ export const MetricOmmPoolLiquidityAdderAbi = [
           },
         ],
         internalType: "struct LiquidityDelta",
+        name: "deltas",
+        type: "tuple",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken0",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken1",
+        type: "uint256",
+      },
+      {
+        components: [
+          {
+            internalType: "int16",
+            name: "minimalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "minimalPosition",
+            type: "uint104",
+          },
+          {
+            internalType: "int16",
+            name: "maximalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "maximalPosition",
+            type: "uint104",
+          },
+        ],
+        internalType: "struct IMetricOmmPoolLiquidityAdder.BinPositionBounds",
+        name: "binPositionBounds",
+        type: "tuple",
+      },
+      {
+        internalType: "bytes",
+        name: "extensionData",
+        type: "bytes",
+      },
+    ],
+    name: "addLiquidityExactSharesThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amount0Added",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "amount1Added",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "address",
+        name: "pool",
+        type: "address",
+      },
+      {
+        internalType: "uint80",
+        name: "salt",
+        type: "uint80",
+      },
+      {
+        components: [
+          {
+            internalType: "int256[]",
+            name: "binIdxs",
+            type: "int256[]",
+          },
+          {
+            internalType: "uint256[]",
+            name: "shares",
+            type: "uint256[]",
+          },
+        ],
+        internalType: "struct LiquidityDelta",
+        name: "deltas",
+        type: "tuple",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken0",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken1",
+        type: "uint256",
+      },
+      {
+        components: [
+          {
+            internalType: "int16",
+            name: "minimalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "minimalPosition",
+            type: "uint104",
+          },
+          {
+            internalType: "int16",
+            name: "maximalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "maximalPosition",
+            type: "uint104",
+          },
+        ],
+        internalType: "struct IMetricOmmPoolLiquidityAdder.BinPositionBounds",
+        name: "binPositionBounds",
+        type: "tuple",
+      },
+      {
+        internalType: "bytes",
+        name: "extensionData",
+        type: "bytes",
+      },
+    ],
+    name: "addLiquidityExactSharesThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amount0Added",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "amount1Added",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "address",
+        name: "pool",
+        type: "address",
+      },
+      {
+        internalType: "address",
+        name: "owner",
+        type: "address",
+      },
+      {
+        internalType: "uint80",
+        name: "salt",
+        type: "uint80",
+      },
+      {
+        components: [
+          {
+            internalType: "int256[]",
+            name: "binIdxs",
+            type: "int256[]",
+          },
+          {
+            internalType: "uint256[]",
+            name: "shares",
+            type: "uint256[]",
+          },
+        ],
+        internalType: "struct LiquidityDelta",
         name: "weightDeltas",
         type: "tuple",
       },
@@ -630,6 +816,187 @@ export const MetricOmmPoolLiquidityAdderAbi = [
   {
     inputs: [
       {
+        internalType: "address",
+        name: "pool",
+        type: "address",
+      },
+      {
+        internalType: "uint80",
+        name: "salt",
+        type: "uint80",
+      },
+      {
+        components: [
+          {
+            internalType: "int256[]",
+            name: "binIdxs",
+            type: "int256[]",
+          },
+          {
+            internalType: "uint256[]",
+            name: "shares",
+            type: "uint256[]",
+          },
+        ],
+        internalType: "struct LiquidityDelta",
+        name: "weightDeltas",
+        type: "tuple",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken0",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken1",
+        type: "uint256",
+      },
+      {
+        components: [
+          {
+            internalType: "int16",
+            name: "minimalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "minimalPosition",
+            type: "uint104",
+          },
+          {
+            internalType: "int16",
+            name: "maximalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "maximalPosition",
+            type: "uint104",
+          },
+        ],
+        internalType: "struct IMetricOmmPoolLiquidityAdder.BinPositionBounds",
+        name: "binPositionBounds",
+        type: "tuple",
+      },
+      {
+        internalType: "bytes",
+        name: "extensionData",
+        type: "bytes",
+      },
+    ],
+    name: "addLiquidityWeightedThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amount0Added",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "amount1Added",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "address",
+        name: "pool",
+        type: "address",
+      },
+      {
+        internalType: "address",
+        name: "owner",
+        type: "address",
+      },
+      {
+        internalType: "uint80",
+        name: "salt",
+        type: "uint80",
+      },
+      {
+        components: [
+          {
+            internalType: "int256[]",
+            name: "binIdxs",
+            type: "int256[]",
+          },
+          {
+            internalType: "uint256[]",
+            name: "shares",
+            type: "uint256[]",
+          },
+        ],
+        internalType: "struct LiquidityDelta",
+        name: "weightDeltas",
+        type: "tuple",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken0",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "maxAmountToken1",
+        type: "uint256",
+      },
+      {
+        components: [
+          {
+            internalType: "int16",
+            name: "minimalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "minimalPosition",
+            type: "uint104",
+          },
+          {
+            internalType: "int16",
+            name: "maximalCurBin",
+            type: "int16",
+          },
+          {
+            internalType: "uint104",
+            name: "maximalPosition",
+            type: "uint104",
+          },
+        ],
+        internalType: "struct IMetricOmmPoolLiquidityAdder.BinPositionBounds",
+        name: "binPositionBounds",
+        type: "tuple",
+      },
+      {
+        internalType: "bytes",
+        name: "extensionData",
+        type: "bytes",
+      },
+    ],
+    name: "addLiquidityWeightedThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amount0Added",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "amount1Added",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
         internalType: "uint256",
         name: "amount0Delta",
         type: "uint256",
@@ -670,6 +1037,24 @@ export const MetricOmmPoolLiquidityAdderAbi = [
     type: "function",
   },
   {
+    inputs: [
+      {
+        internalType: "address",
+        name: "token",
+        type: "address",
+      },
+      {
+        internalType: "uint256",
+        name: "amount",
+        type: "uint256",
+      },
+    ],
+    name: "pull",
+    outputs: [],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
     inputs: [],
     name: "refundETH",
     outputs: [],
@@ -702,6 +1087,30 @@ export const MetricOmmPoolLiquidityAdderAbi = [
   {
     inputs: [
       {
+        internalType: "address",
+        name: "vault",
+        type: "address",
+      },
+      {
+        internalType: "address",
+        name: "recipient",
+        type: "address",
+      },
+    ],
+    name: "unwrapERC4626",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "assets",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
         internalType: "uint256",
         name: "amountMinimum",
         type: "uint256",
@@ -713,6 +1122,37 @@ export const MetricOmmPoolLiquidityAdderAbi = [
       },
     ],
     name: "unwrapWETH9",
+    outputs: [],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "address",
+        name: "vault",
+        type: "address",
+      },
+      {
+        internalType: "address",
+        name: "recipient",
+        type: "address",
+      },
+    ],
+    name: "wrapERC4626",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "shares",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "wrapETH",
     outputs: [],
     stateMutability: "payable",
     type: "function",

@@ -195,6 +195,64 @@ export function scaleWeightedPoolDeltasToFitCaps(params: {
   return { binIdxs: weights.binIdxs, shares };
 }
 
+type AddLiquidityWeightedSelfParams = {
+  pool: Address;
+  salt: bigint;
+  weightDeltas: PoolLiquidityDelta;
+  maxAmountToken0: bigint;
+  maxAmountToken1: bigint;
+  minimalCurBin: number;
+  minimalPosition: bigint;
+  maximalCurBin: number;
+  maximalPosition: bigint;
+  extensionData?: Hex;
+};
+
+type AddLiquidityWeightedWithOwnerParams = AddLiquidityWeightedSelfParams & {
+  owner: Address;
+};
+
+function encodeAddLiquidityWeightedSelf(
+  functionName: "addLiquidityWeighted" | "addLiquidityWeightedThisPayer",
+  params: AddLiquidityWeightedSelfParams,
+): Hex {
+  const bounds = resolveLiquidityCursorBounds(params);
+  return encodeFunctionData({
+    abi: [getLiquidityAdderFunction(functionName, 7)],
+    functionName,
+    args: [
+      params.pool,
+      params.salt,
+      { binIdxs: [...params.weightDeltas.binIdxs], shares: [...params.weightDeltas.shares] },
+      params.maxAmountToken0,
+      params.maxAmountToken1,
+      bounds,
+      params.extensionData ?? EMPTY_EXTENSION_DATA,
+    ],
+  });
+}
+
+function encodeAddLiquidityWeightedWithOwner(
+  functionName: "addLiquidityWeighted" | "addLiquidityWeightedThisPayer",
+  params: AddLiquidityWeightedWithOwnerParams,
+): Hex {
+  const bounds = resolveLiquidityCursorBounds(params);
+  return encodeFunctionData({
+    abi: [getLiquidityAdderFunction(functionName, 8)],
+    functionName,
+    args: [
+      params.pool,
+      params.owner,
+      params.salt,
+      { binIdxs: [...params.weightDeltas.binIdxs], shares: [...params.weightDeltas.shares] },
+      params.maxAmountToken0,
+      params.maxAmountToken1,
+      bounds,
+      params.extensionData ?? EMPTY_EXTENSION_DATA,
+    ],
+  });
+}
+
 /**
  * Encode weighted add for the transaction sender.
  *
@@ -211,32 +269,10 @@ export function scaleWeightedPoolDeltasToFitCaps(params: {
  * {@link prepareLiquidityCursorBounds} to derive a tight bound from the pool's current cursor.
  * Creates or increases the position `(msg.sender, salt)`.
  */
-export function encodeAddLiquidityWeightedSelfCalldata(params: {
-  pool: Address;
-  salt: bigint;
-  weightDeltas: PoolLiquidityDelta;
-  maxAmountToken0: bigint;
-  maxAmountToken1: bigint;
-  minimalCurBin: number;
-  minimalPosition: bigint;
-  maximalCurBin: number;
-  maximalPosition: bigint;
-  extensionData?: Hex;
-}): Hex {
-  const bounds = resolveLiquidityCursorBounds(params);
-  return encodeFunctionData({
-    abi: [getLiquidityAdderFunction("addLiquidityWeighted", 7)],
-    functionName: "addLiquidityWeighted",
-    args: [
-      params.pool,
-      params.salt,
-      { binIdxs: [...params.weightDeltas.binIdxs], shares: [...params.weightDeltas.shares] },
-      params.maxAmountToken0,
-      params.maxAmountToken1,
-      bounds,
-      params.extensionData ?? EMPTY_EXTENSION_DATA,
-    ],
-  });
+export function encodeAddLiquidityWeightedSelfCalldata(
+  params: AddLiquidityWeightedSelfParams,
+): Hex {
+  return encodeAddLiquidityWeightedSelf("addLiquidityWeighted", params);
 }
 
 /**
@@ -245,32 +281,30 @@ export function encodeAddLiquidityWeightedSelfCalldata(params: {
  * Same as {@link encodeAddLiquidityWeightedSelfCalldata} but credits liquidity to `(owner, salt)`
  * while `msg.sender` pays for the deposit.
  */
-export function encodeAddLiquidityWeightedWithOwnerCalldata(params: {
-  pool: Address;
-  owner: Address;
-  salt: bigint;
-  weightDeltas: PoolLiquidityDelta;
-  maxAmountToken0: bigint;
-  maxAmountToken1: bigint;
-  minimalCurBin: number;
-  minimalPosition: bigint;
-  maximalCurBin: number;
-  maximalPosition: bigint;
-  extensionData?: Hex;
-}): Hex {
-  const bounds = resolveLiquidityCursorBounds(params);
-  return encodeFunctionData({
-    abi: [getLiquidityAdderFunction("addLiquidityWeighted", 8)],
-    functionName: "addLiquidityWeighted",
-    args: [
-      params.pool,
-      params.owner,
-      params.salt,
-      { binIdxs: [...params.weightDeltas.binIdxs], shares: [...params.weightDeltas.shares] },
-      params.maxAmountToken0,
-      params.maxAmountToken1,
-      bounds,
-      params.extensionData ?? EMPTY_EXTENSION_DATA,
-    ],
-  });
+export function encodeAddLiquidityWeightedWithOwnerCalldata(
+  params: AddLiquidityWeightedWithOwnerParams,
+): Hex {
+  return encodeAddLiquidityWeightedWithOwner("addLiquidityWeighted", params);
+}
+
+/**
+ * Encode `LiquidityAdder.addLiquidityWeightedThisPayer` for the transaction sender,
+ * settling both legs from the adder's own ERC-20 balance. Pass `PAYER_BALANCE` for a cap
+ * to use the adder's whole balance of that token.
+ */
+export function encodeAddLiquidityWeightedSelfThisPayerCalldata(
+  params: AddLiquidityWeightedSelfParams,
+): Hex {
+  return encodeAddLiquidityWeightedSelf("addLiquidityWeightedThisPayer", params);
+}
+
+/**
+ * Encode `LiquidityAdder.addLiquidityWeightedThisPayer` for an explicit position owner,
+ * settling both legs from the adder's own ERC-20 balance. Pass `PAYER_BALANCE` for a cap
+ * to use the adder's whole balance of that token.
+ */
+export function encodeAddLiquidityWeightedWithOwnerThisPayerCalldata(
+  params: AddLiquidityWeightedWithOwnerParams,
+): Hex {
+  return encodeAddLiquidityWeightedWithOwner("addLiquidityWeightedThisPayer", params);
 }

@@ -29,9 +29,9 @@ export const MetricOmmSimpleRouterAbi = [
   {
     inputs: [
       {
-        internalType: "uint128",
+        internalType: "uint256",
         name: "amount",
-        type: "uint128",
+        type: "uint256",
       },
     ],
     name: "AmountTooLarge",
@@ -40,9 +40,9 @@ export const MetricOmmSimpleRouterAbi = [
   {
     inputs: [
       {
-        internalType: "uint128",
+        internalType: "uint256",
         name: "amount",
-        type: "uint128",
+        type: "uint256",
       },
     ],
     name: "AmountTooLarge",
@@ -429,6 +429,11 @@ export const MetricOmmSimpleRouterAbi = [
     type: "error",
   },
   {
+    inputs: [],
+    name: "UnexpectedEth",
+    type: "error",
+  },
+  {
     anonymous: false,
     inputs: [
       {
@@ -590,6 +595,138 @@ export const MetricOmmSimpleRouterAbi = [
       {
         components: [
           {
+            internalType: "address",
+            name: "pool",
+            type: "address",
+          },
+          {
+            internalType: "address",
+            name: "tokenIn",
+            type: "address",
+          },
+          {
+            internalType: "address",
+            name: "tokenOut",
+            type: "address",
+          },
+          {
+            internalType: "bool",
+            name: "zeroForOne",
+            type: "bool",
+          },
+          {
+            internalType: "uint128",
+            name: "amountIn",
+            type: "uint128",
+          },
+          {
+            internalType: "uint128",
+            name: "amountOutMinimum",
+            type: "uint128",
+          },
+          {
+            internalType: "address",
+            name: "recipient",
+            type: "address",
+          },
+          {
+            internalType: "uint256",
+            name: "deadline",
+            type: "uint256",
+          },
+          {
+            internalType: "uint128",
+            name: "priceLimitX64",
+            type: "uint128",
+          },
+          {
+            internalType: "bytes",
+            name: "extensionData",
+            type: "bytes",
+          },
+        ],
+        internalType: "struct IMetricOmmSimpleRouter.ExactInputSingleParams",
+        name: "params",
+        type: "tuple",
+      },
+    ],
+    name: "exactInputSingleThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amountOut",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        components: [
+          {
+            internalType: "address[]",
+            name: "tokens",
+            type: "address[]",
+          },
+          {
+            internalType: "address[]",
+            name: "pools",
+            type: "address[]",
+          },
+          {
+            internalType: "bytes[]",
+            name: "extensionDatas",
+            type: "bytes[]",
+          },
+          {
+            internalType: "uint256",
+            name: "zeroForOneBitMap",
+            type: "uint256",
+          },
+          {
+            internalType: "uint128",
+            name: "amountIn",
+            type: "uint128",
+          },
+          {
+            internalType: "uint128",
+            name: "amountOutMinimum",
+            type: "uint128",
+          },
+          {
+            internalType: "address",
+            name: "recipient",
+            type: "address",
+          },
+          {
+            internalType: "uint256",
+            name: "deadline",
+            type: "uint256",
+          },
+        ],
+        internalType: "struct IMetricOmmSimpleRouter.ExactInputParams",
+        name: "params",
+        type: "tuple",
+      },
+    ],
+    name: "exactInputThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amountOut",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        components: [
+          {
             internalType: "address[]",
             name: "tokens",
             type: "address[]",
@@ -720,6 +857,138 @@ export const MetricOmmSimpleRouterAbi = [
   {
     inputs: [
       {
+        components: [
+          {
+            internalType: "address",
+            name: "pool",
+            type: "address",
+          },
+          {
+            internalType: "address",
+            name: "tokenIn",
+            type: "address",
+          },
+          {
+            internalType: "address",
+            name: "tokenOut",
+            type: "address",
+          },
+          {
+            internalType: "bool",
+            name: "zeroForOne",
+            type: "bool",
+          },
+          {
+            internalType: "uint128",
+            name: "amountOut",
+            type: "uint128",
+          },
+          {
+            internalType: "uint128",
+            name: "amountInMaximum",
+            type: "uint128",
+          },
+          {
+            internalType: "address",
+            name: "recipient",
+            type: "address",
+          },
+          {
+            internalType: "uint256",
+            name: "deadline",
+            type: "uint256",
+          },
+          {
+            internalType: "uint128",
+            name: "priceLimitX64",
+            type: "uint128",
+          },
+          {
+            internalType: "bytes",
+            name: "extensionData",
+            type: "bytes",
+          },
+        ],
+        internalType: "struct IMetricOmmSimpleRouter.ExactOutputSingleParams",
+        name: "params",
+        type: "tuple",
+      },
+    ],
+    name: "exactOutputSingleThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amountIn",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        components: [
+          {
+            internalType: "address[]",
+            name: "tokens",
+            type: "address[]",
+          },
+          {
+            internalType: "address[]",
+            name: "pools",
+            type: "address[]",
+          },
+          {
+            internalType: "bytes[]",
+            name: "extensionDatas",
+            type: "bytes[]",
+          },
+          {
+            internalType: "uint256",
+            name: "zeroForOneBitMap",
+            type: "uint256",
+          },
+          {
+            internalType: "uint128",
+            name: "amountOut",
+            type: "uint128",
+          },
+          {
+            internalType: "uint128",
+            name: "amountInMaximum",
+            type: "uint128",
+          },
+          {
+            internalType: "address",
+            name: "recipient",
+            type: "address",
+          },
+          {
+            internalType: "uint256",
+            name: "deadline",
+            type: "uint256",
+          },
+        ],
+        internalType: "struct IMetricOmmSimpleRouter.ExactOutputParams",
+        name: "params",
+        type: "tuple",
+      },
+    ],
+    name: "exactOutputThisPayer",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "amountIn",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
         internalType: "address",
         name: "executor",
         type: "address",
@@ -837,6 +1106,24 @@ export const MetricOmmSimpleRouterAbi = [
         type: "bytes[]",
       },
     ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "address",
+        name: "token",
+        type: "address",
+      },
+      {
+        internalType: "uint256",
+        name: "amount",
+        type: "uint256",
+      },
+    ],
+    name: "pull",
+    outputs: [],
     stateMutability: "payable",
     type: "function",
   },
@@ -1066,6 +1353,30 @@ export const MetricOmmSimpleRouterAbi = [
   {
     inputs: [
       {
+        internalType: "address",
+        name: "vault",
+        type: "address",
+      },
+      {
+        internalType: "address",
+        name: "recipient",
+        type: "address",
+      },
+    ],
+    name: "unwrapERC4626",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "assets",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
         internalType: "uint256",
         name: "amountMinimum",
         type: "uint256",
@@ -1077,6 +1388,37 @@ export const MetricOmmSimpleRouterAbi = [
       },
     ],
     name: "unwrapWETH9",
+    outputs: [],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "address",
+        name: "vault",
+        type: "address",
+      },
+      {
+        internalType: "address",
+        name: "recipient",
+        type: "address",
+      },
+    ],
+    name: "wrapERC4626",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "shares",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "wrapETH",
     outputs: [],
     stateMutability: "payable",
     type: "function",

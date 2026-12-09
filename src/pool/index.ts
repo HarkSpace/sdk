@@ -56,6 +56,8 @@ export {
   buildAddLiquidityExactSharesParamsFromBinTargets,
   encodeAddLiquidityExactSharesSelfCalldata,
   encodeAddLiquidityExactSharesWithOwnerCalldata,
+  encodeAddLiquidityExactSharesSelfThisPayerCalldata,
+  encodeAddLiquidityExactSharesWithOwnerThisPayerCalldata,
   type BuildModifyLiquidityArgsForAdditionParams,
   type BuildModifyLiquidityArgsForUniformAdditionParams,
 } from "./liquidityAddExactShares.js";
@@ -67,6 +69,8 @@ export {
   scaleWeightedPoolDeltasToFitCaps,
   encodeAddLiquidityWeightedSelfCalldata,
   encodeAddLiquidityWeightedWithOwnerCalldata,
+  encodeAddLiquidityWeightedSelfThisPayerCalldata,
+  encodeAddLiquidityWeightedWithOwnerThisPayerCalldata,
 } from "./liquidityAddWeighted.js";
 
 export {
@@ -75,6 +79,14 @@ export {
   prepareAddLiquidityWeightedSelfSupportingNativePaymentCalldata,
   prepareAddLiquidityWeightedWithOwnerSupportingNativePaymentCalldata,
 } from "./nativeLiquidity.js";
+
+export {
+  prepareAddLiquidityExactSharesCalldata,
+  prepareAddLiquidityWeightedCalldata,
+  type LiquidityLegSettlement,
+  type PrepareAddLiquidityExactSharesOptions,
+  type PrepareAddLiquidityWeightedOptions,
+} from "./liquiditySettlement.js";
 
 export {
   prepareLiquidityCursorBounds,

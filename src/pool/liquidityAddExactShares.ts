@@ -404,26 +404,27 @@ export async function buildAddLiquidityExactSharesParamsFromBinTargets(
   };
 }
 
-/**
- * Encode `LiquidityAdder.addLiquidityExactShares` for the transaction sender.
- *
- * Creates or increases the position `(msg.sender, salt)` — liquidity is credited to whoever
- * sends the transaction. Approve both pool tokens on the LiquidityAdder before sending.
- */
-export function encodeAddLiquidityExactSharesSelfCalldata(
-  params: {
-    pool: Address;
-    salt: bigint;
-    deltas: PoolLiquidityDelta;
-    maxAmountToken0: bigint;
-    maxAmountToken1: bigint;
-    extensionData?: Hex;
-  } & OptionalLiquidityCursorBounds,
+type AddLiquidityExactSharesSelfParams = {
+  pool: Address;
+  salt: bigint;
+  deltas: PoolLiquidityDelta;
+  maxAmountToken0: bigint;
+  maxAmountToken1: bigint;
+  extensionData?: Hex;
+} & OptionalLiquidityCursorBounds;
+
+type AddLiquidityExactSharesWithOwnerParams = AddLiquidityExactSharesSelfParams & {
+  owner: Address;
+};
+
+function encodeAddLiquidityExactSharesSelf(
+  functionName: "addLiquidityExactShares" | "addLiquidityExactSharesThisPayer",
+  params: AddLiquidityExactSharesSelfParams,
 ): Hex {
   const bounds = resolveLiquidityCursorBounds(params);
   return encodeFunctionData({
-    abi: [getLiquidityAdderFunction("addLiquidityExactShares", 7)],
-    functionName: "addLiquidityExactShares",
+    abi: [getLiquidityAdderFunction(functionName, 7)],
+    functionName,
     args: [
       params.pool,
       params.salt,
@@ -436,28 +437,14 @@ export function encodeAddLiquidityExactSharesSelfCalldata(
   });
 }
 
-/**
- * Encode `LiquidityAdder.addLiquidityExactShares` for an explicit position owner.
- *
- * Creates or increases the position `(owner, salt)` while `msg.sender` pays for the deposit
- * (e.g. router, vault, or meta-transaction relayer acting on behalf of `owner`).
- * Approve both pool tokens on the LiquidityAdder before sending.
- */
-export function encodeAddLiquidityExactSharesWithOwnerCalldata(
-  params: {
-    pool: Address;
-    owner: Address;
-    salt: bigint;
-    deltas: PoolLiquidityDelta;
-    maxAmountToken0: bigint;
-    maxAmountToken1: bigint;
-    extensionData?: Hex;
-  } & OptionalLiquidityCursorBounds,
+function encodeAddLiquidityExactSharesWithOwner(
+  functionName: "addLiquidityExactShares" | "addLiquidityExactSharesThisPayer",
+  params: AddLiquidityExactSharesWithOwnerParams,
 ): Hex {
   const bounds = resolveLiquidityCursorBounds(params);
   return encodeFunctionData({
-    abi: [getLiquidityAdderFunction("addLiquidityExactShares", 8)],
-    functionName: "addLiquidityExactShares",
+    abi: [getLiquidityAdderFunction(functionName, 8)],
+    functionName,
     args: [
       params.pool,
       params.owner,
@@ -469,4 +456,51 @@ export function encodeAddLiquidityExactSharesWithOwnerCalldata(
       params.extensionData ?? EMPTY_EXTENSION_DATA,
     ],
   });
+}
+
+/**
+ * Encode `LiquidityAdder.addLiquidityExactShares` for the transaction sender.
+ *
+ * Creates or increases the position `(msg.sender, salt)` — liquidity is credited to whoever
+ * sends the transaction. Approve both pool tokens on the LiquidityAdder before sending.
+ */
+export function encodeAddLiquidityExactSharesSelfCalldata(
+  params: AddLiquidityExactSharesSelfParams,
+): Hex {
+  return encodeAddLiquidityExactSharesSelf("addLiquidityExactShares", params);
+}
+
+/**
+ * Encode `LiquidityAdder.addLiquidityExactShares` for an explicit position owner.
+ *
+ * Creates or increases the position `(owner, salt)` while `msg.sender` pays for the deposit
+ * (e.g. router, vault, or meta-transaction relayer acting on behalf of `owner`).
+ * Approve both pool tokens on the LiquidityAdder before sending.
+ */
+export function encodeAddLiquidityExactSharesWithOwnerCalldata(
+  params: AddLiquidityExactSharesWithOwnerParams,
+): Hex {
+  return encodeAddLiquidityExactSharesWithOwner("addLiquidityExactShares", params);
+}
+
+/**
+ * Encode `LiquidityAdder.addLiquidityExactSharesThisPayer` for the transaction sender,
+ * settling both legs from the adder's own ERC-20 balance. Pass `PAYER_BALANCE` for a cap
+ * to use the adder's whole balance of that token.
+ */
+export function encodeAddLiquidityExactSharesSelfThisPayerCalldata(
+  params: AddLiquidityExactSharesSelfParams,
+): Hex {
+  return encodeAddLiquidityExactSharesSelf("addLiquidityExactSharesThisPayer", params);
+}
+
+/**
+ * Encode `LiquidityAdder.addLiquidityExactSharesThisPayer` for an explicit position owner,
+ * settling both legs from the adder's own ERC-20 balance. Pass `PAYER_BALANCE` for a cap
+ * to use the adder's whole balance of that token.
+ */
+export function encodeAddLiquidityExactSharesWithOwnerThisPayerCalldata(
+  params: AddLiquidityExactSharesWithOwnerParams,
+): Hex {
+  return encodeAddLiquidityExactSharesWithOwner("addLiquidityExactSharesThisPayer", params);
 }

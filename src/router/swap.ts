@@ -83,4 +83,52 @@ export function encodeExactOutputCalldata(params: ExactOutputParams): Hex {
 /** Alias for {@link encodeExactOutputCalldata}. */
 export const prepareExactOutputCalldata = encodeExactOutputCalldata;
 
+/**
+ * Encode `exactInputSingleThisPayer` calldata — pays `tokenIn` from the router's own balance.
+ * Pass `PAYER_BALANCE` as `amountIn` to swap the router's entire `tokenIn` balance.
+ */
+export function encodeExactInputSingleThisPayerCalldata(params: ExactInputSingleParams): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "exactInputSingleThisPayer",
+    args: [toExactInputSingleStruct(params)],
+  });
+}
+
+/**
+ * Encode `exactOutputSingleThisPayer` calldata — pays `tokenIn` from the router's own balance.
+ * `amountInMaximum` is a literal cap; unused input stays on the router for a later multicall step.
+ */
+export function encodeExactOutputSingleThisPayerCalldata(params: ExactOutputSingleParams): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "exactOutputSingleThisPayer",
+    args: [toExactOutputSingleStruct(params)],
+  });
+}
+
+/**
+ * Encode `exactInputThisPayer` multihop calldata — pays the first hop from the router's own balance.
+ * Pass `PAYER_BALANCE` as `amountIn` to swap the router's entire `tokens[0]` balance.
+ */
+export function encodeExactInputThisPayerCalldata(params: ExactInputParams): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "exactInputThisPayer",
+    args: [toExactInputStruct(params)],
+  });
+}
+
+/**
+ * Encode `exactOutputThisPayer` multihop calldata — pays the first hop from the router's own balance.
+ * `amountInMaximum` is a literal cap; unused input stays on the router for a later multicall step.
+ */
+export function encodeExactOutputThisPayerCalldata(params: ExactOutputParams): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "exactOutputThisPayer",
+    args: [toExactOutputStruct(params)],
+  });
+}
+
 export { encodeZeroForOneBitMap } from "../swap/path.js";

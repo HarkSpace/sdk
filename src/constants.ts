@@ -20,6 +20,12 @@ export const Q64 = 2n ** 64n;
 /** Max uint128 value for no price limit */
 export const MAX_UINT128 = 2n ** 128n - 1n;
 
+/**
+ * Sentinel amount (`type(uint128).max`) for `...ThisPayer` router and liquidity-adder entry points,
+ * instructing the contract to use its entire balance of the token.
+ */
+export const PAYER_BALANCE = MAX_UINT128;
+
 /** Max int128 value for no slippage limit */
 export const MAX_INT128 = 2n ** 127n - 1n;
 

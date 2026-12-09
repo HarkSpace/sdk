@@ -73,9 +73,9 @@ Every other task has a tested recipe in [HOW_TO.md](./HOW_TO.md):
 
 | Task | Recipe | Send to | Approve |
 | --- | --- | --- | --- |
-| Swap, multihop or with ETH | [Swaps](./HOW_TO.md#swaps) | `addresses.simpleRouter` | `tokenIn` on the router (paying in ETH: WETH, for any shortfall) |
+| Swap, multihop, ETH or ERC-4626 | [Swaps](./HOW_TO.md#swaps) | `addresses.simpleRouter` | `tokenIn` (or underlying `asset`) on the router (paying in ETH: WETH, for any shortfall) |
 | Quote without swapping | [Quotes](./HOW_TO.md#quotes) | read only | — |
-| Add liquidity | [Add liquidity](./HOW_TO.md#add-liquidity) | `addresses.liquidityAdder` | both pool tokens on the adder |
+| Add liquidity (ERC-20, ETH or ERC-4626) | [Add liquidity](./HOW_TO.md#add-liquidity) | `addresses.liquidityAdder` | both pool tokens (or underlying `asset`) on the adder |
 | Remove liquidity | [Remove liquidity](./HOW_TO.md#remove-liquidity) | the pool, from the position owner | nothing |
 | Create a pool | [Create a pool](./HOW_TO.md#create-a-pool) | `addresses.factory` | nothing |
 | Read pool state | [Read a pool](./HOW_TO.md#read-a-pool) | read only | — |
@@ -169,7 +169,7 @@ import {
 
 ## Contributing
 
-Built against metric-periphery `ac20306598840275ea7277527196a888e46dbab9` (Metric Core
+Built against metric-periphery `d833bf1df663c4d170b7bb083ae5d0aca2dfa7a3` (Metric Core
 `d4d0e2a3a7d690fdfed9829239e5ec3d8c4c9575`).
 
 ```bash

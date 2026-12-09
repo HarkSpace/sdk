@@ -1,0 +1,527 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { decodeFunctionData, encodeFunctionData, getAddress, type Hex } from "viem";
+import { MetricOmmPoolLiquidityAdderAbi, MetricOmmSimpleRouterAbi } from "../src/abis/index.js";
+import * as sdk from "../src/index.js";
+
+const ROUTER = getAddress("0x00000000000000000000000000000000000000aa");
+const ADDER = getAddress("0x00000000000000000000000000000000000000bb");
+const POOL = getAddress("0x0000000000000000000000000000000000000001");
+const POOL_2 = getAddress("0x0000000000000000000000000000000000000002");
+const WETH = getAddress("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC = getAddress("0x0000000000000000000000000000000000000010");
+const ASSET_A = getAddress("0x0000000000000000000000000000000000000011");
+const VAULT_A = getAddress("0x0000000000000000000000000000000000000021");
+const ASSET_B = getAddress("0x0000000000000000000000000000000000000012");
+const VAULT_B = getAddress("0x0000000000000000000000000000000000000022");
+const WETH_VAULT = getAddress("0x0000000000000000000000000000000000000023");
+const RECIPIENT = getAddress("0x00000000000000000000000000000000000000cc");
+const REFUND_TO = getAddress("0x00000000000000000000000000000000000000dd");
+const OWNER = getAddress("0x00000000000000000000000000000000000000ee");
+const EXECUTOR = getAddress("0x00000000000000000000000000000000000000f1");
+const EXT_ROUTER = getAddress("0x00000000000000000000000000000000000000f2");
+
+function decodeRouterMulticall(data: Hex) {
+  const outer = decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data });
+  assert.equal(outer.functionName, "multicall");
+  const calls = outer.args[0] as readonly Hex[];
+  return calls.map((call) => decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data: call }));
+}
+
+function decodeAdderMulticall(data: Hex) {
+  const outer = decodeFunctionData({ abi: MetricOmmPoolLiquidityAdderAbi, data });
+  assert.equal(outer.functionName, "multicall");
+  const calls = outer.args[0] as readonly Hex[];
+  return calls.map((call) =>
+    decodeFunctionData({ abi: MetricOmmPoolLiquidityAdderAbi, data: call }),
+  );
+}
+
+describe("encodeWrapETHCalldata", () => {
+  it("matches viem encoding on SimpleRouter and LiquidityAdder", () => {
+    const viaSdk = sdk.encodeWrapETHCalldata();
+    assert.equal(
+      viaSdk,
+      encodeFunctionData({ abi: MetricOmmSimpleRouterAbi, functionName: "wrapETH" }),
+    );
+    assert.equal(
+      viaSdk,
+      encodeFunctionData({ abi: MetricOmmPoolLiquidityAdderAbi, functionName: "wrapETH" }),
+    );
+  });
+});
+
+describe("composable swap settlement builders", () => {
+  const baseExactInSingle: sdk.ExactInputSingleParams = {
+    pool: POOL,
+    tokenIn: VAULT_A,
+    tokenOut: VAULT_B,
+    zeroForOne: true,
+    amountIn: 1_000n,
+    amountOutMinimum: 900n,
+    recipient: RECIPIENT,
+    deadline: 999n,
+    priceLimitX64: 0n,
+  };
+
+  const baseExactOutSingle: sdk.ExactOutputSingleParams = {
+    pool: POOL,
+    tokenIn: VAULT_A,
+    tokenOut: VAULT_B,
+    zeroForOne: true,
+    amountOut: 500n,
+    amountInMaximum: 600n,
+    recipient: RECIPIENT,
+    deadline: 999n,
+    priceLimitX64: 0n,
+  };
+
+  it("direct -> direct emits a single direct swap call without multicall", () => {
+    const data = sdk.prepareExactInputSingleSwapCalldata({ params: baseExactInSingle });
+    assert.equal(data, sdk.encodeExactInputSingleCalldata(baseExactInSingle));
+  });
+
+  it("native -> direct and direct -> native match nativeSwap helpers", () => {
+    const nativeInParams = { ...baseExactInSingle, tokenIn: WETH, tokenOut: USDC };
+    assert.equal(
+      sdk.prepareExactInputSingleSwapCalldata({
+        params: nativeInParams,
+        input: { kind: "native" },
+        wrappedNative: WETH,
+      }),
+      sdk.prepareExactInputSingleSupportingNativePaymentCalldata(nativeInParams, null, WETH),
+    );
+
+    const nativeOutParams = { ...baseExactInSingle, tokenIn: USDC, tokenOut: WETH };
+    assert.equal(
+      sdk.prepareExactInputSingleSwapCalldata({
+        params: nativeOutParams,
+        simpleRouter: ROUTER,
+        output: { kind: "native" },
+        wrappedNative: WETH,
+      }),
+      sdk.prepareExactInputSingleAndUnwrapCalldata(nativeOutParams, ROUTER, null, WETH),
+    );
+  });
+
+  it("erc4626Asset -> erc4626Asset (exact-in) pulls, wraps, swaps PAYER_BALANCE, unwraps, and sweeps", () => {
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params: baseExactInSingle,
+      simpleRouter: ROUTER,
+      input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_234n },
+      output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 850n },
+    });
+
+    const steps = decodeRouterMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "exactInputSingleThisPayer", "unwrapERC4626", "sweepToken"],
+    );
+    assert.deepEqual(steps[0]!.args, [ASSET_A, 1_234n]);
+    assert.deepEqual(steps[1]!.args, [VAULT_A, ROUTER]);
+    const swapArgs = steps[2]!.args[0] as { amountIn: bigint; recipient: string };
+    assert.equal(swapArgs.amountIn, sdk.PAYER_BALANCE);
+    assert.equal(swapArgs.recipient.toLowerCase(), ROUTER.toLowerCase());
+    assert.deepEqual(steps[3]!.args, [VAULT_B, ROUTER]);
+    assert.deepEqual(steps[4]!.args, [ASSET_B, 850n, RECIPIENT]);
+  });
+
+  it("erc4626Asset -> erc4626Asset (exact-out) keeps literal amountInMaximum and unwraps leftover input", () => {
+    const data = sdk.prepareExactOutputSingleSwapCalldata({
+      params: baseExactOutSingle,
+      simpleRouter: ROUTER,
+      input: { kind: "erc4626Asset", asset: ASSET_A, amount: 700n },
+      output: { kind: "erc4626Asset" },
+      refundRecipient: REFUND_TO,
+    });
+
+    const steps = decodeRouterMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "exactOutputSingleThisPayer", "unwrapERC4626", "unwrapERC4626"],
+    );
+    const swapArgs = steps[2]!.args[0] as { amountInMaximum: bigint; recipient: string };
+    assert.equal(swapArgs.amountInMaximum, 600n);
+    assert.equal(swapArgs.recipient.toLowerCase(), ROUTER.toLowerCase());
+    assert.deepEqual(steps[3]!.args, [VAULT_B, RECIPIENT]);
+    assert.deepEqual(steps[4]!.args, [VAULT_A, REFUND_TO]);
+  });
+
+  it("native -> erc4626Asset uses standard swap, unwraps output, and refunds ETH", () => {
+    const params = { ...baseExactInSingle, tokenIn: WETH, tokenOut: VAULT_B };
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params,
+      simpleRouter: ROUTER,
+      input: { kind: "native" },
+      output: { kind: "erc4626Asset" },
+      wrappedNative: WETH,
+    });
+
+    const steps = decodeRouterMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["exactInputSingle", "unwrapERC4626", "refundETH"],
+    );
+    assert.deepEqual(steps[1]!.args, [VAULT_B, RECIPIENT]);
+  });
+
+  it("erc4626Asset -> native wraps input, swaps ThisPayer, and unwraps WETH9", () => {
+    const params = { ...baseExactInSingle, tokenIn: VAULT_A, tokenOut: WETH };
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params,
+      simpleRouter: ROUTER,
+      input: { kind: "erc4626Asset", asset: ASSET_A, amount: 500n },
+      output: { kind: "native" },
+      wrappedNative: WETH,
+    });
+
+    const steps = decodeRouterMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "exactInputSingleThisPayer", "unwrapWETH9"],
+    );
+    assert.deepEqual(steps[3]!.args, [900n, RECIPIENT]);
+  });
+
+  it("nativeErc4626Asset input (with optional WETH pull) and multihop exact-in / exact-out work", () => {
+    const multiIn: sdk.ExactInputParams = {
+      tokens: [WETH_VAULT, USDC, VAULT_B],
+      pools: [POOL, POOL_2],
+      extensionDatas: ["0x", "0x"],
+      zeroForOneBitMap: sdk.encodeZeroForOneBitMap([true, false]),
+      amountIn: 1_000n,
+      amountOutMinimum: 800n,
+      recipient: RECIPIENT,
+      deadline: 999n,
+    };
+    const inData = sdk.prepareExactInputSwapCalldata({
+      params: multiIn,
+      simpleRouter: ROUTER,
+      input: { kind: "nativeErc4626Asset", wethPullAmount: 250n },
+      output: { kind: "erc4626Asset" },
+      wrappedNative: WETH,
+    });
+    const inSteps = decodeRouterMulticall(inData);
+    assert.deepEqual(
+      inSteps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "exactInputThisPayer", "unwrapERC4626"],
+    );
+    assert.deepEqual(inSteps[0]!.args, [WETH, 250n]);
+    assert.deepEqual(inSteps[1]!.args, [WETH_VAULT, ROUTER]);
+
+    const multiOut: sdk.ExactOutputParams = {
+      tokens: [WETH_VAULT, USDC, VAULT_B],
+      pools: [POOL, POOL_2],
+      extensionDatas: ["0x", "0x"],
+      zeroForOneBitMap: sdk.encodeZeroForOneBitMap([true, false]),
+      amountOut: 500n,
+      amountInMaximum: 900n,
+      recipient: RECIPIENT,
+      deadline: 999n,
+    };
+    const outData = sdk.prepareExactOutputSwapCalldata({
+      params: multiOut,
+      simpleRouter: ROUTER,
+      input: { kind: "nativeErc4626Asset" },
+      output: { kind: "direct" },
+      refundRecipient: REFUND_TO,
+    });
+    const outSteps = decodeRouterMulticall(outData);
+    assert.deepEqual(
+      outSteps.map((s) => s.functionName),
+      ["wrapERC4626", "exactOutputThisPayer", "unwrapERC4626", "unwrapWETH9"],
+    );
+    assert.deepEqual(outSteps[2]!.args, [WETH_VAULT, ROUTER]);
+    assert.deepEqual(outSteps[3]!.args, [0n, REFUND_TO]);
+  });
+
+  it("fallback wraps primary + underlying externalSwap in a sequence by default", () => {
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params: baseExactInSingle,
+      simpleRouter: ROUTER,
+      input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_234n },
+      output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 850n },
+      fallback: {
+        executor: EXECUTOR,
+        externalRouter: EXT_ROUTER,
+        externalRouterCalldata: "0x1234",
+      },
+    });
+
+    const seq = decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data });
+    assert.equal(seq.functionName, "sequence");
+    const seqCalls = seq.args[0] as readonly { data: Hex }[];
+    assert.equal(seqCalls.length, 2);
+
+    const primarySteps = decodeRouterMulticall(seqCalls[0]!.data);
+    assert.deepEqual(
+      primarySteps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "exactInputSingleThisPayer", "unwrapERC4626", "sweepToken"],
+    );
+
+    const fallbackSteps = decodeRouterMulticall(seqCalls[1]!.data);
+    assert.deepEqual(
+      fallbackSteps.map((s) => s.functionName),
+      ["externalSwap"],
+    );
+    const [executor, payerIsRouter, refundAsNative, extParams] = fallbackSteps[0]!.args as [
+      string,
+      boolean,
+      boolean,
+      {
+        tokenIn: string;
+        tokenOut: string;
+        amountInMaximum: bigint;
+        amountOutMinimum: bigint;
+        recipient: string;
+      },
+    ];
+    assert.equal(executor.toLowerCase(), EXECUTOR.toLowerCase());
+    assert.equal(payerIsRouter, false);
+    assert.equal(refundAsNative, false);
+    assert.equal(extParams.tokenIn.toLowerCase(), ASSET_A.toLowerCase());
+    assert.equal(extParams.tokenOut.toLowerCase(), ASSET_B.toLowerCase());
+    assert.equal(extParams.amountInMaximum, 1_234n);
+    assert.equal(extParams.amountOutMinimum, 850n);
+    assert.equal(extParams.recipient.toLowerCase(), RECIPIENT.toLowerCase());
+  });
+
+  it("fallback with tradesVaultShares wraps/unwraps around externalSwap(payerIsRouter=true)", () => {
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params: baseExactInSingle,
+      simpleRouter: ROUTER,
+      input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_234n },
+      output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 850n },
+      refundRecipient: REFUND_TO,
+      fallback: {
+        executor: EXECUTOR,
+        externalRouter: EXT_ROUTER,
+        externalRouterCalldata: "0x1234",
+        tradesVaultShares: true,
+      },
+    });
+
+    const seq = decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data });
+    const seqCalls = seq.args[0] as readonly { data: Hex }[];
+    const fallbackSteps = decodeRouterMulticall(seqCalls[1]!.data);
+    assert.deepEqual(
+      fallbackSteps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "externalSwap", "unwrapERC4626", "sweepToken", "unwrapERC4626"],
+    );
+    assert.equal(fallbackSteps[2]!.args[1], true); // payerIsRouter
+    assert.deepEqual(fallbackSteps[5]!.args, [VAULT_A, REFUND_TO]);
+  });
+
+  it("rejects invalid swap settlement configurations", () => {
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...baseExactInSingle, tokenIn: WETH, tokenOut: WETH },
+          simpleRouter: ROUTER,
+          input: { kind: "native" },
+          output: { kind: "native" },
+        }),
+      /both swap input and output/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: baseExactInSingle,
+          simpleRouter: ROUTER,
+          output: { kind: "erc4626Asset", amountOutMinimum: 100n },
+        }),
+      /requires asset for sweepToken/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: baseExactInSingle,
+          input: { kind: "erc4626Asset", asset: ASSET_A, amount: 100n },
+        }),
+      /simpleRouter is required/,
+    );
+  });
+});
+
+describe("composable liquidity-add settlement builders", () => {
+  const deltas = { binIdxs: [0n, 1n] as const, shares: [100n, 200n] as const };
+  const exactParams = {
+    pool: POOL,
+    salt: 7n,
+    deltas,
+    maxAmountToken0: 1_000n,
+    maxAmountToken1: 2_000n,
+  };
+  const weightedParams = {
+    pool: POOL,
+    salt: 7n,
+    weightDeltas: deltas,
+    maxAmountToken0: sdk.PAYER_BALANCE,
+    maxAmountToken1: sdk.PAYER_BALANCE,
+    ...sdk.UNCONSTRAINED_LIQUIDITY_CURSOR_BOUNDS,
+  };
+
+  it("direct + direct emits single direct call for self and with-owner", () => {
+    assert.equal(
+      sdk.prepareAddLiquidityExactSharesCalldata({ params: exactParams }),
+      sdk.encodeAddLiquidityExactSharesSelfCalldata(exactParams),
+    );
+    assert.equal(
+      sdk.prepareAddLiquidityExactSharesCalldata({ params: { ...exactParams, owner: OWNER } }),
+      sdk.encodeAddLiquidityExactSharesWithOwnerCalldata({ ...exactParams, owner: OWNER }),
+    );
+  });
+
+  it("native + direct wraps multicall + refundETH matching nativeLiquidity helpers", () => {
+    assert.equal(
+      sdk.prepareAddLiquidityExactSharesCalldata({
+        params: exactParams,
+        token0: { kind: "native" },
+      }),
+      sdk.prepareAddLiquidityExactSharesSelfSupportingNativePaymentCalldata(exactParams),
+    );
+  });
+
+  it("(native, erc4626Asset) emits wrapETH + pull + wrapERC4626 + ThisPayer + unwrapWETH9 + unwrapERC4626", () => {
+    const data = sdk.prepareAddLiquidityWeightedCalldata({
+      params: { ...weightedParams, owner: OWNER },
+      liquidityAdder: ADDER,
+      token0: { kind: "native" },
+      token1: { kind: "erc4626Asset", vault: VAULT_B, asset: ASSET_B, amount: 5_000n },
+    });
+
+    const steps = decodeAdderMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      [
+        "wrapETH",
+        "pull",
+        "wrapERC4626",
+        "addLiquidityWeightedThisPayer",
+        "unwrapWETH9",
+        "unwrapERC4626",
+      ],
+    );
+    assert.deepEqual(steps[1]!.args, [ASSET_B, 5_000n]);
+    assert.deepEqual(steps[2]!.args, [VAULT_B, ADDER]);
+    assert.equal(steps[3]!.args[1], OWNER);
+    assert.deepEqual(steps[4]!.args, [0n, OWNER]);
+    assert.deepEqual(steps[5]!.args, [VAULT_B, OWNER]);
+  });
+
+  it("(erc4626Asset, direct) pulls & sweeps the direct leg, and skips it when maxAmount is 0", () => {
+    const twoSided = sdk.prepareAddLiquidityExactSharesCalldata({
+      params: { ...exactParams, maxAmountToken0: sdk.PAYER_BALANCE },
+      liquidityAdder: ADDER,
+      refundRecipient: REFUND_TO,
+      token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+      token1: { kind: "direct", token: USDC },
+    });
+    const steps = decodeAdderMulticall(twoSided);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      [
+        "pull",
+        "wrapERC4626",
+        "pull",
+        "addLiquidityExactSharesThisPayer",
+        "unwrapERC4626",
+        "sweepToken",
+      ],
+    );
+    assert.deepEqual(steps[2]!.args, [USDC, 2_000n]);
+    assert.deepEqual(steps[4]!.args, [VAULT_A, REFUND_TO]);
+    assert.deepEqual(steps[5]!.args, [USDC, 0n, REFUND_TO]);
+
+    const oneSided = sdk.prepareAddLiquidityExactSharesCalldata({
+      params: { ...exactParams, maxAmountToken0: sdk.PAYER_BALANCE, maxAmountToken1: 0n },
+      liquidityAdder: ADDER,
+      refundRecipient: REFUND_TO,
+      token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+    });
+    const oneSidedSteps = decodeAdderMulticall(oneSided);
+    assert.deepEqual(
+      oneSidedSteps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "addLiquidityExactSharesThisPayer", "unwrapERC4626"],
+    );
+  });
+
+  it("(erc4626Asset, erc4626Asset) wraps both vaults and unwraps both leftovers", () => {
+    const data = sdk.prepareAddLiquidityWeightedCalldata({
+      params: weightedParams,
+      liquidityAdder: ADDER,
+      refundRecipient: REFUND_TO,
+      token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+      token1: { kind: "erc4626Asset", vault: VAULT_B, asset: ASSET_B, amount: 2_000n },
+    });
+    const steps = decodeAdderMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      [
+        "pull",
+        "wrapERC4626",
+        "pull",
+        "wrapERC4626",
+        "addLiquidityWeightedThisPayer",
+        "unwrapERC4626",
+        "unwrapERC4626",
+      ],
+    );
+  });
+
+  it("(nativeErc4626Asset, direct) wraps ETH into WETH vault and unwraps leftover back to ETH", () => {
+    const data = sdk.prepareAddLiquidityExactSharesCalldata({
+      params: { ...exactParams, maxAmountToken0: sdk.PAYER_BALANCE },
+      liquidityAdder: ADDER,
+      refundRecipient: REFUND_TO,
+      token0: { kind: "nativeErc4626Asset", vault: WETH_VAULT },
+      token1: { kind: "direct", token: USDC },
+    });
+    const steps = decodeAdderMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      [
+        "wrapERC4626",
+        "pull",
+        "addLiquidityExactSharesThisPayer",
+        "unwrapERC4626",
+        "unwrapWETH9",
+        "sweepToken",
+      ],
+    );
+    assert.deepEqual(steps[3]!.args, [WETH_VAULT, ADDER]);
+    assert.deepEqual(steps[4]!.args, [0n, REFUND_TO]);
+  });
+
+  it("rejects invalid liquidity settlement configurations", () => {
+    assert.throws(
+      () =>
+        sdk.prepareAddLiquidityExactSharesCalldata({
+          params: exactParams,
+          token0: { kind: "native" },
+          token1: { kind: "native" },
+        }),
+      /both token0 and token1/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareAddLiquidityExactSharesCalldata({
+          params: exactParams,
+          liquidityAdder: ADDER,
+          token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+          token1: { kind: "direct", token: USDC },
+        }),
+      /refundRecipient/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareAddLiquidityExactSharesCalldata({
+          params: exactParams,
+          liquidityAdder: ADDER,
+          refundRecipient: REFUND_TO,
+          token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+        }),
+      /token1\.token is required/,
+    );
+  });
+});

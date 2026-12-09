@@ -131,6 +131,38 @@ const hash = await walletClient.sendTransaction({
 | Pay in ETH, exact output | `prepareExactOutput[Single]SupportingNativePaymentCalldata` | any; a shortfall against the actual input is pulled as WETH, unused ETH is refunded |
 | Receive ETH | `prepareExactInput[Single]AndUnwrapCalldata`, `prepareExactOutput[Single]AndUnwrapCalldata` | none |
 
+### ERC-4626 underlying assets (wrap / unwrap)
+
+When a pool trades ERC-4626 **vault shares** (`tokenIn` / `tokenOut`) but the caller holds or wants
+the vault's **underlying asset** (`vault.asset()`), use the composable settlement builders:
+`prepareExactInputSingleSwapCalldata`, `prepareExactInputSwapCalldata`,
+`prepareExactOutputSingleSwapCalldata`, or `prepareExactOutputSwapCalldata`. Each side (`input` /
+`output`) independently takes `{ kind: "direct" }` (default — plain ERC-20 or already-held vault
+shares), `{ kind: "native" }`, `{ kind: "erc4626Asset", ... }`, or
+`{ kind: "nativeErc4626Asset", ... }`, plus an optional `fallback` for external-swap sequences.
+Approve the underlying `assetIn` on `addresses.simpleRouter`.
+
+<!-- snippet: examples/swapErc4626.ts -->
+```typescript
+import { prepareExactInputSingleSwapCalldata } from "@metric.xyz/metric-omm-sdk-v1";
+
+const data = prepareExactInputSingleSwapCalldata({
+  params, // pool-level params: tokenIn = vaultIn shares, tokenOut = vaultOut shares
+  simpleRouter: addresses.simpleRouter,
+  input: { kind: "erc4626Asset", asset: assetIn, amount: assetAmountIn },
+  output: { kind: "erc4626Asset", asset: assetOut, amountOutMinimum: assetAmountOutMinimum },
+});
+
+const hash = await walletClient.sendTransaction({
+  to: addresses.simpleRouter,
+  data,
+});
+```
+<!-- /snippet -->
+
+For exact-output swaps with `erc4626Asset` input, unused vault shares are automatically unwrapped to
+`refundRecipient` (defaults to `params.recipient`).
+
 ### From the route API
 
 Execute a route from `POST /public/v1/evm/:chain_id/route` without quoting again. Request
@@ -414,6 +446,43 @@ const hash = await walletClient.sendTransaction({
 
 For weighted adds use `prepareAddLiquidityWeightedSelfSupportingNativePaymentCalldata` (or the
 `WithOwner` variant).
+
+### ERC-4626 underlying assets
+
+When one or both pool legs are ERC-4626 **vault shares** and the caller holds the underlying
+**asset** (`vault.asset()`), use `prepareAddLiquidityExactSharesCalldata` or
+`prepareAddLiquidityWeightedCalldata` (omit `params.owner` for caller-owned positions, or set it for
+explicit ownership). Set `token0` / `token1` independently to `"direct"`, `"native"`,
+`"erc4626Asset"`, or `"nativeErc4626Asset"`. Pass `PAYER_BALANCE` for any leg cap that should use
+the adder's entire wrapped balance, and provide `refundRecipient` (or `params.owner`) for leftover
+sweeps/unwraps.
+
+<!-- snippet: examples/addLiquidityErc4626.ts -->
+```typescript
+import { PAYER_BALANCE, prepareAddLiquidityWeightedCalldata } from "@metric.xyz/metric-omm-sdk-v1";
+
+const data = prepareAddLiquidityWeightedCalldata({
+  params: {
+    pool,
+    salt,
+    weightDeltas,
+    maxAmountToken0: PAYER_BALANCE,
+    maxAmountToken1: PAYER_BALANCE,
+    ...bounds,
+  },
+  liquidityAdder: addresses.liquidityAdder,
+  refundRecipient: walletClient.account.address,
+  token0: { kind: "native" },
+  token1: { kind: "erc4626Asset", vault: vault1, asset: asset1, amount: asset1Amount },
+});
+
+const hash = await walletClient.sendTransaction({
+  to: addresses.liquidityAdder,
+  data,
+  value: ethAmount,
+});
+```
+<!-- /snippet -->
 
 ## Remove liquidity
 
