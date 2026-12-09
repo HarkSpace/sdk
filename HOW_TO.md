@@ -161,7 +161,9 @@ const hash = await walletClient.sendTransaction({
 <!-- /snippet -->
 
 For exact-output swaps with `erc4626Asset` input, unused vault shares are automatically unwrapped to
-`refundRecipient` (defaults to `params.recipient`).
+`refundRecipient` (defaults to `params.recipient`). To spend both underlying assets and already-held
+vault shares in one swap, pass optional `sharesPullAmount` on the `erc4626Asset` or
+`nativeErc4626Asset` input.
 
 ### From the route API
 
@@ -453,9 +455,10 @@ When one or both pool legs are ERC-4626 **vault shares** and the caller holds th
 **asset** (`vault.asset()`), use `prepareAddLiquidityExactSharesCalldata` or
 `prepareAddLiquidityWeightedCalldata` (omit `params.owner` for caller-owned positions, or set it for
 explicit ownership). Set `token0` / `token1` independently to `"direct"`, `"native"`,
-`"erc4626Asset"`, or `"nativeErc4626Asset"`. Pass `PAYER_BALANCE` for any leg cap that should use
-the adder's entire wrapped balance, and provide `refundRecipient` (or `params.owner`) for leftover
-sweeps/unwraps.
+`"erc4626Asset"`, or `"nativeErc4626Asset"`. Pass `PAYER_BALANCE` for vault (`erc4626Asset` /
+`nativeErc4626Asset`) and `native` leg caps to use the adder's entire wrapped balance — never on a
+`direct` leg, which needs an explicit `maxAmount` for `pull`. Provide `refundRecipient` (or
+`params.owner`) for leftover sweeps/unwraps.
 
 <!-- snippet: examples/addLiquidityErc4626.ts -->
 ```typescript

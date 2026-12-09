@@ -1,4 +1,4 @@
-import type { Address, Hex } from "viem";
+import { isAddressEqual, type Address, type Hex } from "viem";
 import { getAddressesOrThrow } from "../addresses.js";
 import { PAYER_BALANCE } from "../constants.js";
 import {
@@ -51,6 +51,8 @@ export type SwapInputSettlement =
       asset: Address;
       /** Exact-in underlying amount to pull & wrap, or exact-out maximum underlying amount. */
       amount: bigint;
+      /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
+      sharesPullAmount?: bigint;
     }
   | {
       kind: "nativeErc4626Asset";
@@ -58,6 +60,8 @@ export type SwapInputSettlement =
       wethPullAmount?: bigint;
       /** WETH address (optional when `chainId` or `wrappedNative` is provided). */
       asset?: Address;
+      /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
+      sharesPullAmount?: bigint;
     };
 
 /**
@@ -100,6 +104,9 @@ export interface SwapSettlementFallback extends ExternalSwapFallback {
   /**
    * Set `true` if the external aggregator trades the ERC-4626 vault shares instead of the underlying asset.
    * Defaults to `false` (external aggregator trades the user's underlying asset directly).
+   * Note: with `tradesVaultShares: true`, `externalSwap` spends the literal `amountInMaximum` (not
+   * `PAYER_BALANCE`); pass an explicit `fallback.amountInMaximum` bounded by the minted shares when
+   * wrapping underlying assets that may round down on deposit/transfer.
    */
   tradesVaultShares?: boolean;
 }
@@ -167,11 +174,21 @@ function buildInputPrefixCalls(
     if (input.amount <= 0n) {
       throw new Error("erc4626Asset input amount must be positive");
     }
+    if (input.sharesPullAmount !== undefined && input.sharesPullAmount < 0n) {
+      throw new Error("erc4626Asset sharesPullAmount must be non-negative");
+    }
     const router = requireSimpleRouter(simpleRouter, "erc4626Asset input settlement");
-    return [
+    const calls: Hex[] = [
       encodePullCalldata(input.asset, input.amount),
       encodeWrapERC4626Calldata(poolTokenIn, router),
     ];
+    if (input.sharesPullAmount !== undefined && input.sharesPullAmount > 0n) {
+      calls.push(encodePullCalldata(poolTokenIn, input.sharesPullAmount));
+    }
+    return calls;
+  }
+  if (input.sharesPullAmount !== undefined && input.sharesPullAmount < 0n) {
+    throw new Error("nativeErc4626Asset sharesPullAmount must be non-negative");
   }
   const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset input settlement");
   const calls: Hex[] = [];
@@ -185,6 +202,9 @@ function buildInputPrefixCalls(
     calls.push(encodePullCalldata(weth, input.wethPullAmount));
   }
   calls.push(encodeWrapERC4626Calldata(poolTokenIn, router));
+  if (input.sharesPullAmount !== undefined && input.sharesPullAmount > 0n) {
+    calls.push(encodePullCalldata(poolTokenIn, input.sharesPullAmount));
+  }
   return calls;
 }
 
@@ -330,18 +350,40 @@ function buildFallbackMulticall(
     }
   }
 
-  const amountInMaximum =
-    fallback.amountInMaximum ??
-    (input.kind === "erc4626Asset" ? input.amount : baseExternalParams.amountInMaximum);
-  const amountOutMinimum =
-    fallback.amountOutMinimum ??
-    (output.kind === "erc4626Asset" && output.amountOutMinimum !== undefined
-      ? output.amountOutMinimum
-      : output.kind === "nativeErc4626Asset" && output.amountOutMinimum !== undefined
-        ? output.amountOutMinimum
-        : output.kind === "native" && output.amountOutMinimum !== undefined
-          ? output.amountOutMinimum
-          : baseExternalParams.amountOutMinimum);
+  // Never silently reuse pool-side vault-share amounts when the fallback token is in different units.
+  let amountInMaximum: bigint;
+  if (fallback.amountInMaximum !== undefined) {
+    amountInMaximum = fallback.amountInMaximum;
+  } else if (
+    input.kind === "erc4626Asset" &&
+    (input.sharesPullAmount === undefined || input.sharesPullAmount === 0n)
+  ) {
+    amountInMaximum = input.amount;
+  } else if (!isAddressEqual(tokenIn, poolTokenIn)) {
+    throw new Error(
+      "fallback.amountInMaximum is required when the fallback input token differs from the pool token (or combines sharesPullAmount)",
+    );
+  } else {
+    amountInMaximum = baseExternalParams.amountInMaximum;
+  }
+
+  let amountOutMinimum: bigint;
+  if (fallback.amountOutMinimum !== undefined) {
+    amountOutMinimum = fallback.amountOutMinimum;
+  } else if (
+    (output.kind === "erc4626Asset" ||
+      output.kind === "nativeErc4626Asset" ||
+      output.kind === "native") &&
+    output.amountOutMinimum !== undefined
+  ) {
+    amountOutMinimum = output.amountOutMinimum;
+  } else if (!isAddressEqual(tokenOut, poolTokenOut)) {
+    throw new Error(
+      "fallback.amountOutMinimum (or output.amountOutMinimum) is required when the fallback output token differs from the pool token",
+    );
+  } else {
+    amountOutMinimum = baseExternalParams.amountOutMinimum;
+  }
 
   const nativeIn = isNativeFamily(input.kind);
   const nativeOut = isNativeFamily(output.kind);

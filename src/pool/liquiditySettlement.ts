@@ -1,4 +1,5 @@
-import type { Address, Hex } from "viem";
+import { isAddressEqual, type Address, type Hex } from "viem";
+import { PAYER_BALANCE } from "../constants.js";
 import {
   encodeMulticallCalldata,
   encodePullCalldata,
@@ -53,6 +54,8 @@ export type LiquidityLegSettlement =
       asset: Address;
       /** Amount of `asset` to pull and wrap into `vault` shares. */
       amount: bigint;
+      /** Optional existing `vault` shares to pull from caller and combine with newly wrapped shares. */
+      sharesPullAmount?: bigint;
     }
   | {
       kind: "nativeErc4626Asset";
@@ -62,6 +65,8 @@ export type LiquidityLegSettlement =
       wethPullAmount?: bigint;
       /** WETH address; required when `wethPullAmount > 0n`. */
       weth?: Address;
+      /** Optional existing `vault` shares to pull from caller and combine with newly wrapped shares. */
+      sharesPullAmount?: bigint;
     };
 
 export interface PrepareAddLiquidityExactSharesOptions {
@@ -106,41 +111,55 @@ function appendThisPayerLegCalls(
   maxAmount: bigint,
   liquidityAdder: Address,
   refundRecipient: Address,
-  prefix: Hex[],
+  vaultPrefix: Hex[],
+  nativePrefix: Hex[],
+  directPrefix: Hex[],
   cleanup: Hex[],
 ): void {
   if (leg.kind === "direct") {
+    if (maxAmount === PAYER_BALANCE) {
+      throw new Error(
+        `${legLabel} cannot use PAYER_BALANCE with direct settlement; pass an explicit maxAmount`,
+      );
+    }
     if (maxAmount === 0n) return;
     if (!leg.token) {
       throw new Error(
         `${legLabel}.token is required for direct leg when the other leg uses ERC-4626 settlement`,
       );
     }
-    prefix.push(encodePullCalldata(leg.token, maxAmount));
+    directPrefix.push(encodePullCalldata(leg.token, maxAmount));
     cleanup.push(encodeSweepTokenCalldata(leg.token, 0n, refundRecipient));
     return;
   }
 
   if (leg.kind === "native") {
-    prefix.push(encodeWrapETHCalldata());
+    nativePrefix.push(encodeWrapETHCalldata());
     if (leg.wethPullAmount !== undefined && leg.wethPullAmount > 0n) {
       if (!leg.weth) {
         throw new Error(`${legLabel}.weth is required when wethPullAmount > 0`);
       }
-      prefix.push(encodePullCalldata(leg.weth, leg.wethPullAmount));
+      nativePrefix.push(encodePullCalldata(leg.weth, leg.wethPullAmount));
     }
     cleanup.push(encodeUnwrapWETH9Calldata(0n, refundRecipient));
     return;
+  }
+
+  if (leg.sharesPullAmount !== undefined && leg.sharesPullAmount < 0n) {
+    throw new Error(`${legLabel}.sharesPullAmount must be non-negative`);
   }
 
   if (leg.kind === "erc4626Asset") {
     if (leg.amount <= 0n) {
       throw new Error(`${legLabel}.amount must be positive for erc4626Asset settlement`);
     }
-    prefix.push(
+    vaultPrefix.push(
       encodePullCalldata(leg.asset, leg.amount),
       encodeWrapERC4626Calldata(leg.vault, liquidityAdder),
     );
+    if (leg.sharesPullAmount !== undefined && leg.sharesPullAmount > 0n) {
+      vaultPrefix.push(encodePullCalldata(leg.vault, leg.sharesPullAmount));
+    }
     cleanup.push(encodeUnwrapERC4626Calldata(leg.vault, refundRecipient));
     return;
   }
@@ -149,13 +168,29 @@ function appendThisPayerLegCalls(
     if (!leg.weth) {
       throw new Error(`${legLabel}.weth is required when wethPullAmount > 0`);
     }
-    prefix.push(encodePullCalldata(leg.weth, leg.wethPullAmount));
+    vaultPrefix.push(encodePullCalldata(leg.weth, leg.wethPullAmount));
   }
-  prefix.push(encodeWrapERC4626Calldata(leg.vault, liquidityAdder));
+  vaultPrefix.push(encodeWrapERC4626Calldata(leg.vault, liquidityAdder));
+  if (leg.sharesPullAmount !== undefined && leg.sharesPullAmount > 0n) {
+    vaultPrefix.push(encodePullCalldata(leg.vault, leg.sharesPullAmount));
+  }
   cleanup.push(
     encodeUnwrapERC4626Calldata(leg.vault, liquidityAdder),
     encodeUnwrapWETH9Calldata(0n, refundRecipient),
   );
+}
+
+function assertNoNativeWethVaultConflict(
+  legA: LiquidityLegSettlement,
+  legB: LiquidityLegSettlement,
+): void {
+  if (legA.kind === "native" && legA.weth && legB.kind === "erc4626Asset") {
+    if (isAddressEqual(legA.weth, legB.asset)) {
+      throw new Error(
+        "Cannot combine a native WETH leg with a WETH-backed erc4626Asset leg: wrapERC4626 consumes held ETH",
+      );
+    }
+  }
 }
 
 function assembleAddLiquidityCalldata(args: {
@@ -182,6 +217,8 @@ function assembleAddLiquidityCalldata(args: {
   if (isNativeLeg(token0) && isNativeLeg(token1)) {
     throw new Error("Cannot use native ETH settlement on both token0 and token1");
   }
+  assertNoNativeWethVaultConflict(token0, token1);
+  assertNoNativeWethVaultConflict(token1, token0);
 
   const needsThisPayer = isVaultLeg(token0) || isVaultLeg(token1);
   if (!needsThisPayer) {
@@ -201,7 +238,11 @@ function assembleAddLiquidityCalldata(args: {
     );
   }
 
-  const prefix: Hex[] = [];
+  // Wrap vault legs before pulling direct legs so a direct leg sharing the vault's underlying
+  // asset is not swallowed by wrapERC4626 (which deposits the adder's entire asset balance).
+  const vaultPrefix: Hex[] = [];
+  const nativePrefix: Hex[] = [];
+  const directPrefix: Hex[] = [];
   const cleanup: Hex[] = [];
   appendThisPayerLegCalls(
     token0,
@@ -209,7 +250,9 @@ function assembleAddLiquidityCalldata(args: {
     maxAmountToken0,
     liquidityAdder,
     refundRecipient,
-    prefix,
+    vaultPrefix,
+    nativePrefix,
+    directPrefix,
     cleanup,
   );
   appendThisPayerLegCalls(
@@ -218,11 +261,19 @@ function assembleAddLiquidityCalldata(args: {
     maxAmountToken1,
     liquidityAdder,
     refundRecipient,
-    prefix,
+    vaultPrefix,
+    nativePrefix,
+    directPrefix,
     cleanup,
   );
 
-  return encodeMulticallCalldata([...prefix, encodeThisPayerAdd(), ...cleanup]);
+  return encodeMulticallCalldata([
+    ...vaultPrefix,
+    ...nativePrefix,
+    ...directPrefix,
+    encodeThisPayerAdd(),
+    ...cleanup,
+  ]);
 }
 
 /**
