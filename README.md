@@ -98,11 +98,11 @@ The protocol contracts have the same address on every chain:
 | -------- | ------- |
 | MetricOmmPoolFactory | `0x2a53833cc95548cf52c7b159110e22D3a9018f32` |
 | MetricOmmPoolDeployer | `0x2E0A99A2E352043d1CA489cF45bf7B511BCcC738` |
-| MetricOmmPoolLiquidityAdder | `0xfFc65b3bef0544B2dbFa40dEea02C61F60397958` |
-| MetricOmmPoolDataProvider | `0x9BB15FE2B214E37d19A6c59eE7B132e787FdfB2a` |
-| MetricOmmSimpleRouter | `0x02201E6f13c41506c7Bb635d7543F98826229aB7` |
-| ExternalSwapExecutor | `0x578C80DeC5D4Aa1F2879985e6e8d91Fc268e4AC2` |
-| MetricOmmSwapQuoter | `0x3B9ea79f482094323d06064E637a7F4528560fcb` |
+| MetricOmmPoolLiquidityAdder | `0xC32f6CdDCf07372117d601B1005Dd0D0949Bb5a1` |
+| MetricOmmPoolDataProvider | `0x9831026ce8D3C797D629A34D3200195194861116` |
+| MetricOmmSimpleRouter | `0xA4bEC5D6641CcC1f22dA7FC1fFCaAD9691a7c633` |
+| ExternalSwapExecutor | `0x712acb2b94fa29B1b6fBA2D1EB9244B0E63bC2f8` |
+| MetricOmmSwapQuoter | `0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c` |
 | DepositAllowlistExtension | `0x65FBa4Ee8f50772aB384f19e5520DdA420B1B47D` |
 | SwapAllowlistExtension | `0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582` |
 | OracleValueStopLossExtension | `0xE4038fA09f0bB9963068afaF97BE0c045155090D` |
@@ -169,7 +169,7 @@ import {
 
 ## Contributing
 
-Built against metric-periphery `d833bf1df663c4d170b7bb083ae5d0aca2dfa7a3` (Metric Core
+Built against metric-periphery `1d129aea5fda9d1dc9746ec6608f3813be84751d` (Metric Core
 `d4d0e2a3a7d690fdfed9829239e5ec3d8c4c9575`).
 
 ```bash

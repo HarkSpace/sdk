@@ -61,11 +61,11 @@ describe("v1 addresses", () => {
       {
         factory: "0x2a53833cc95548cf52c7b159110e22D3a9018f32",
         poolDeployer: "0x2E0A99A2E352043d1CA489cF45bf7B511BCcC738",
-        liquidityAdder: "0xfFc65b3bef0544B2dbFa40dEea02C61F60397958",
-        dataProvider: "0x9BB15FE2B214E37d19A6c59eE7B132e787FdfB2a",
-        simpleRouter: "0x02201E6f13c41506c7Bb635d7543F98826229aB7",
-        externalSwapExecutor: "0x578C80DeC5D4Aa1F2879985e6e8d91Fc268e4AC2",
-        quoter: "0x3B9ea79f482094323d06064E637a7F4528560fcb",
+        liquidityAdder: "0xC32f6CdDCf07372117d601B1005Dd0D0949Bb5a1",
+        dataProvider: "0x9831026ce8D3C797D629A34D3200195194861116",
+        simpleRouter: "0xA4bEC5D6641CcC1f22dA7FC1fFCaAD9691a7c633",
+        externalSwapExecutor: "0x712acb2b94fa29B1b6fBA2D1EB9244B0E63bC2f8",
+        quoter: "0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c",
         extensions: {
           depositAllowlistExtension: "0x65FBa4Ee8f50772aB384f19e5520DdA420B1B47D",
           swapAllowlistExtension: "0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582",
@@ -76,7 +76,7 @@ describe("v1 addresses", () => {
     );
   });
 
-  it("chains with APP contracts use the current pair and key earlier ones as legacy versions", () => {
+  it("chains with APP contracts use the current pair and key the previous one as legacy version 1", () => {
     for (const chainId of getSupportedChainIds().filter((id) => id !== ChainId.ELYSIUM)) {
       const addresses = ADDRESSES[chainId];
       assert.equal(addresses.immutableAppPoolHelper, "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37");
