@@ -456,9 +456,9 @@ When one or both pool legs are ERC-4626 **vault shares** and the caller holds th
 `prepareAddLiquidityWeightedCalldata` (omit `params.owner` for caller-owned positions, or set it for
 explicit ownership). Set `token0` / `token1` independently to `"direct"`, `"native"`,
 `"erc4626Asset"`, or `"nativeErc4626Asset"`. Pass `PAYER_BALANCE` for vault (`erc4626Asset` /
-`nativeErc4626Asset`) and `native` leg caps to use the adder's entire wrapped balance — never on a
-`direct` leg, which needs an explicit `maxAmount` for `pull`. Provide `refundRecipient` (or
-`params.owner`) for leftover sweeps/unwraps.
+`nativeErc4626Asset`) and `native` leg caps **when using ERC-4626 (`ThisPayer`) mode** — never on a
+`direct` leg or when neither leg is a vault (those paths take explicit amounts). Provide
+`refundRecipient` (or `params.owner`) for leftover sweeps/unwraps.
 
 <!-- snippet: examples/addLiquidityErc4626.ts -->
 ```typescript
@@ -474,6 +474,7 @@ const data = prepareAddLiquidityWeightedCalldata({
     ...bounds,
   },
   liquidityAdder: addresses.liquidityAdder,
+  wrappedNative: addresses.wrappedNative,
   refundRecipient: walletClient.account.address,
   token0: { kind: "native" },
   token1: { kind: "erc4626Asset", vault: vault1, asset: asset1, amount: asset1Amount },

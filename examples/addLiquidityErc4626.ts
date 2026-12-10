@@ -42,6 +42,7 @@ export async function addLiquidityNativeAndErc4626({
       ...bounds,
     },
     liquidityAdder: addresses.liquidityAdder,
+    wrappedNative: addresses.wrappedNative,
     refundRecipient: walletClient.account.address,
     token0: { kind: "native" },
     token1: { kind: "erc4626Asset", vault: vault1, asset: asset1, amount: asset1Amount },

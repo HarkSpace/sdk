@@ -1,4 +1,5 @@
 import { isAddressEqual, type Address, type Hex } from "viem";
+import { getAddresses } from "../addresses.js";
 import { PAYER_BALANCE } from "../constants.js";
 import {
   encodeMulticallCalldata,
@@ -80,6 +81,10 @@ export interface PrepareAddLiquidityExactSharesOptions {
   token1?: LiquidityLegSettlement;
   /** Recipient of unused tokens/assets/ETH in `ThisPayer` mode (defaults to `params.owner` when set). */
   refundRecipient?: Address;
+  /** Optional chain ID used to resolve wrapped native token when validating native + ERC-4626 combinations. */
+  chainId?: number;
+  /** Optional wrapped native token address used to validate native + ERC-4626 combinations. */
+  wrappedNative?: Address;
 }
 
 export interface PrepareAddLiquidityWeightedOptions {
@@ -93,6 +98,10 @@ export interface PrepareAddLiquidityWeightedOptions {
   token1?: LiquidityLegSettlement;
   /** Recipient of unused tokens/assets/ETH in `ThisPayer` mode (defaults to `params.owner` when set). */
   refundRecipient?: Address;
+  /** Optional chain ID used to resolve wrapped native token when validating native + ERC-4626 combinations. */
+  chainId?: number;
+  /** Optional wrapped native token address used to validate native + ERC-4626 combinations. */
+  wrappedNative?: Address;
 }
 
 const DIRECT_LEG: LiquidityLegSettlement = { kind: "direct" };
@@ -180,14 +189,36 @@ function appendThisPayerLegCalls(
   );
 }
 
+function resolveOptionalWrappedNative(
+  chainId: number | undefined,
+  wrappedNative: Address | undefined,
+  legWeth: Address | undefined,
+): Address | undefined {
+  if (legWeth) return legWeth;
+  if (wrappedNative) return wrappedNative;
+  if (chainId !== undefined) return getAddresses(chainId)?.wrappedNative;
+  return undefined;
+}
+
 function assertNoNativeWethVaultConflict(
   legA: LiquidityLegSettlement,
   legB: LiquidityLegSettlement,
+  chainId: number | undefined,
+  wrappedNative: Address | undefined,
 ): void {
-  if (legA.kind === "native" && legA.weth && legB.kind === "erc4626Asset") {
-    if (isAddressEqual(legA.weth, legB.asset)) {
+  if (
+    (legA.kind === "native" || legA.kind === "nativeErc4626Asset") &&
+    legB.kind === "erc4626Asset"
+  ) {
+    const weth = resolveOptionalWrappedNative(chainId, wrappedNative, legA.weth);
+    if (!weth) {
       throw new Error(
-        "Cannot combine a native WETH leg with a WETH-backed erc4626Asset leg: wrapERC4626 consumes held ETH",
+        "wrappedNative, chainId, or native leg weth is required when combining a native ETH leg with an erc4626Asset leg",
+      );
+    }
+    if (isAddressEqual(weth, legB.asset)) {
+      throw new Error(
+        "Cannot combine a native ETH leg with a WETH-backed erc4626Asset leg: wrapERC4626 consumes held ETH",
       );
     }
   }
@@ -200,6 +231,8 @@ function assembleAddLiquidityCalldata(args: {
   maxAmountToken1: bigint;
   liquidityAdder: Address | undefined;
   refundRecipient: Address | undefined;
+  chainId: number | undefined;
+  wrappedNative: Address | undefined;
   encodeDirectAdd: () => Hex;
   encodeThisPayerAdd: () => Hex;
 }): Hex {
@@ -210,6 +243,8 @@ function assembleAddLiquidityCalldata(args: {
     maxAmountToken1,
     liquidityAdder,
     refundRecipient,
+    chainId,
+    wrappedNative,
     encodeDirectAdd,
     encodeThisPayerAdd,
   } = args;
@@ -217,11 +252,16 @@ function assembleAddLiquidityCalldata(args: {
   if (isNativeLeg(token0) && isNativeLeg(token1)) {
     throw new Error("Cannot use native ETH settlement on both token0 and token1");
   }
-  assertNoNativeWethVaultConflict(token0, token1);
-  assertNoNativeWethVaultConflict(token1, token0);
+  assertNoNativeWethVaultConflict(token0, token1, chainId, wrappedNative);
+  assertNoNativeWethVaultConflict(token1, token0, chainId, wrappedNative);
 
   const needsThisPayer = isVaultLeg(token0) || isVaultLeg(token1);
   if (!needsThisPayer) {
+    if (maxAmountToken0 === PAYER_BALANCE || maxAmountToken1 === PAYER_BALANCE) {
+      throw new Error(
+        "PAYER_BALANCE is only valid in ThisPayer (ERC-4626) mode; pass explicit maxAmountToken0/maxAmountToken1 for direct or native-only adds",
+      );
+    }
     const addCall = encodeDirectAdd();
     if (token0.kind === "native" || token1.kind === "native") {
       return encodeMulticallCalldata([addCall, encodeRefundETHCalldata()]);
@@ -291,6 +331,8 @@ export function prepareAddLiquidityExactSharesCalldata(
     token0 = DIRECT_LEG,
     token1 = DIRECT_LEG,
     refundRecipient = params.owner,
+    chainId,
+    wrappedNative,
   } = options;
 
   return assembleAddLiquidityCalldata({
@@ -300,6 +342,8 @@ export function prepareAddLiquidityExactSharesCalldata(
     maxAmountToken1: params.maxAmountToken1,
     liquidityAdder,
     refundRecipient,
+    chainId,
+    wrappedNative,
     encodeDirectAdd: () =>
       params.owner
         ? encodeAddLiquidityExactSharesWithOwnerCalldata({ ...params, owner: params.owner })
@@ -329,6 +373,8 @@ export function prepareAddLiquidityWeightedCalldata(
     token0 = DIRECT_LEG,
     token1 = DIRECT_LEG,
     refundRecipient = params.owner,
+    chainId,
+    wrappedNative,
   } = options;
 
   return assembleAddLiquidityCalldata({
@@ -338,6 +384,8 @@ export function prepareAddLiquidityWeightedCalldata(
     maxAmountToken1: params.maxAmountToken1,
     liquidityAdder,
     refundRecipient,
+    chainId,
+    wrappedNative,
     encodeDirectAdd: () =>
       params.owner
         ? encodeAddLiquidityWeightedWithOwnerCalldata({ ...params, owner: params.owner })

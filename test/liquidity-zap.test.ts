@@ -212,6 +212,7 @@ describe("composable zap settlement builders", () => {
     const data = sdk.prepareZapInCalldata({
       params: baseParams,
       liquidityZap: ZAP,
+      wrappedNative: WETH,
       token0: { kind: "native" },
       token1: { kind: "erc4626Asset", vault: VAULT_B, asset: ASSET_B, amount: 5_000n },
     });
@@ -321,6 +322,36 @@ describe("composable zap settlement builders", () => {
           token1: { kind: "erc4626Asset", vault: WETH_VAULT, asset: WETH, amount: 100n },
         }),
       /wrapERC4626 consumes held ETH/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: baseParams,
+          liquidityZap: ZAP,
+          token0: { kind: "native" },
+          token1: { kind: "erc4626Asset", vault: WETH_VAULT, asset: WETH, amount: 100n },
+        }),
+      /wrappedNative, chainId, or native leg weth is required/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: baseParams,
+          liquidityZap: ZAP,
+          wrappedNative: WETH,
+          token0: { kind: "nativeErc4626Asset", vault: WETH_VAULT },
+          token1: { kind: "erc4626Asset", vault: VAULT_B, asset: WETH, amount: 100n },
+        }),
+      /wrapERC4626 consumes held ETH/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: baseParams,
+          token0: { kind: "native" },
+          token1: { kind: "direct" },
+        }),
+      /PAYER_BALANCE is only valid in ThisPayer/,
     );
     assert.throws(
       () =>

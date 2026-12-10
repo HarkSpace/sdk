@@ -13,7 +13,7 @@ import {
   type PublicClient,
 } from "viem";
 import { MetricOmmPoolLiquidityZapAbi } from "../abis/MetricOmmPoolLiquidityZap.js";
-import { getAddressesOrThrow } from "../addresses.js";
+import { getAddresses, getAddressesOrThrow } from "../addresses.js";
 import { MAX_UINT128, PAYER_BALANCE } from "../constants.js";
 import { EMPTY_EXTENSION_DATA } from "../extensions/types.js";
 import {
@@ -177,6 +177,10 @@ export interface PrepareZapInOptions {
   token1?: LiquidityLegSettlement;
   /** Recipient of swept/unwrapped refunds in `ThisPayer` mode (defaults to `params.refundTo ?? params.owner`). */
   refundRecipient?: Address;
+  /** Optional chain ID used to resolve wrapped native token when validating native + ERC-4626 combinations. */
+  chainId?: number;
+  /** Optional wrapped native token address used to validate native + ERC-4626 combinations. */
+  wrappedNative?: Address;
 }
 
 export interface EstimateZapSwapParams {
@@ -468,14 +472,36 @@ function isVaultLeg(leg: LiquidityLegSettlement): boolean {
   return leg.kind === "erc4626Asset" || leg.kind === "nativeErc4626Asset";
 }
 
+function resolveOptionalWrappedNative(
+  chainId: number | undefined,
+  wrappedNative: Address | undefined,
+  legWeth: Address | undefined,
+): Address | undefined {
+  if (legWeth) return legWeth;
+  if (wrappedNative) return wrappedNative;
+  if (chainId !== undefined) return getAddresses(chainId)?.wrappedNative;
+  return undefined;
+}
+
 function assertNoNativeWethVaultConflict(
   legA: LiquidityLegSettlement,
   legB: LiquidityLegSettlement,
+  chainId: number | undefined,
+  wrappedNative: Address | undefined,
 ): void {
-  if (legA.kind === "native" && legA.weth && legB.kind === "erc4626Asset") {
-    if (isAddressEqual(legA.weth, legB.asset)) {
+  if (
+    (legA.kind === "native" || legA.kind === "nativeErc4626Asset") &&
+    legB.kind === "erc4626Asset"
+  ) {
+    const weth = resolveOptionalWrappedNative(chainId, wrappedNative, legA.weth);
+    if (!weth) {
       throw new Error(
-        "Cannot combine a native WETH leg with a WETH-backed erc4626Asset leg: wrapERC4626 consumes held ETH",
+        "wrappedNative, chainId, or native leg weth is required when combining a native ETH leg with an erc4626Asset leg",
+      );
+    }
+    if (isAddressEqual(weth, legB.asset)) {
+      throw new Error(
+        "Cannot combine a native ETH leg with a WETH-backed erc4626Asset leg: wrapERC4626 consumes held ETH",
       );
     }
   }
@@ -575,16 +601,23 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     token0 = DIRECT_LEG,
     token1 = DIRECT_LEG,
     refundRecipient = params.refundTo ?? params.owner,
+    chainId,
+    wrappedNative,
   } = options;
 
   if (isNativeLeg(token0) && isNativeLeg(token1)) {
     throw new Error("Cannot use native ETH settlement on both token0 and token1");
   }
-  assertNoNativeWethVaultConflict(token0, token1);
-  assertNoNativeWethVaultConflict(token1, token0);
+  assertNoNativeWethVaultConflict(token0, token1, chainId, wrappedNative);
+  assertNoNativeWethVaultConflict(token1, token0, chainId, wrappedNative);
 
   const needsThisPayer = isVaultLeg(token0) || isVaultLeg(token1);
   if (!needsThisPayer) {
+    if (params.amount0In === PAYER_BALANCE || params.amount1In === PAYER_BALANCE) {
+      throw new Error(
+        "PAYER_BALANCE is only valid in ThisPayer (ERC-4626) mode; pass explicit amount0In/amount1In for direct or native-only zaps",
+      );
+    }
     if (token0.kind === "native" || token1.kind === "native") {
       return prepareZapInSupportingNativePaymentCalldata(params);
     }

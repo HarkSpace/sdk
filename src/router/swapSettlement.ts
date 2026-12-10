@@ -80,15 +80,23 @@ export type SwapOutputSettlement =
     }
   | {
       kind: "erc4626Asset";
-      /** Underlying ERC-20 (`vault.asset()`). Required when `amountOutMinimum` is set or for underlying external fallback. */
+      /** Underlying ERC-20 (`vault.asset()`). Required when `amountOutMinimum > 0n` or for underlying external fallback. */
       asset?: Address;
-      /** Minimum underlying asset output enforced via `unwrapERC4626(vault, router)` + `sweepToken`. */
-      amountOutMinimum?: bigint;
+      /**
+       * Minimum underlying asset output enforced via `unwrapERC4626(vault, router)` + `sweepToken`.
+       * Pass `0n` explicitly to opt out of an asset-level minimum (only vault share count is checked).
+       */
+      amountOutMinimum: bigint;
     }
   | {
       kind: "nativeErc4626Asset";
-      /** Minimum ETH output enforced via `unwrapERC4626(vault, router)` + `unwrapWETH9`. Defaults to `0n`. */
-      amountOutMinimum?: bigint;
+      /** Optional vault underlying asset (`vault.asset()`); validated against wrapped native when `chainId` or `wrappedNative` is available. */
+      asset?: Address;
+      /**
+       * Minimum ETH output enforced via `unwrapERC4626(vault, router)` + `unwrapWETH9`.
+       * Pass `0n` explicitly to opt out; a positive value also causes a non-WETH vault to revert on-chain.
+       */
+      amountOutMinimum: bigint;
     };
 
 /** External-swap fallback configuration for settlement-aware swap builders. */
@@ -225,9 +233,14 @@ function buildOutputSuffixCalls(
   }
   if (output.kind === "erc4626Asset") {
     const router = requireSimpleRouter(simpleRouter, "erc4626Asset output settlement");
-    if (output.amountOutMinimum !== undefined) {
+    if (output.amountOutMinimum < 0n) {
+      throw new Error("erc4626Asset output amountOutMinimum must be non-negative");
+    }
+    if (output.amountOutMinimum > 0n) {
       if (!output.asset) {
-        throw new Error("erc4626Asset output with amountOutMinimum requires asset for sweepToken");
+        throw new Error(
+          "erc4626Asset output with amountOutMinimum > 0 requires asset for sweepToken",
+        );
       }
       return [
         encodeUnwrapERC4626Calldata(poolTokenOut, router),
@@ -237,9 +250,20 @@ function buildOutputSuffixCalls(
     return [encodeUnwrapERC4626Calldata(poolTokenOut, recipient)];
   }
   const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset output settlement");
+  if (output.amountOutMinimum < 0n) {
+    throw new Error("nativeErc4626Asset output amountOutMinimum must be non-negative");
+  }
+  if (output.asset) {
+    const weth = resolveOptionalWrappedNative(chainId, wrappedNative);
+    if (weth && !isAddressEqual(output.asset, weth)) {
+      throw new Error(
+        `nativeErc4626Asset output.asset (${output.asset}) does not match wrapped native token (${weth})`,
+      );
+    }
+  }
   return [
     encodeUnwrapERC4626Calldata(poolTokenOut, router),
-    encodeUnwrapWETH9Calldata(output.amountOutMinimum ?? 0n, recipient),
+    encodeUnwrapWETH9Calldata(output.amountOutMinimum, recipient),
   ];
 }
 
@@ -282,6 +306,11 @@ function buildFallbackMulticall(
 ): Hex {
   if (fallback.tradesVaultShares) {
     const useThisPayer = isVaultInput(input);
+    if (useThisPayer && fallback.amountInMaximum === undefined) {
+      throw new Error(
+        "fallback.amountInMaximum is required when tradesVaultShares is true with an ERC-4626 input",
+      );
+    }
     const swapRecipient =
       output.kind === "direct"
         ? recipient

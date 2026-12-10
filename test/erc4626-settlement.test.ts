@@ -131,7 +131,7 @@ describe("composable swap settlement builders", () => {
       params: baseExactOutSingle,
       simpleRouter: ROUTER,
       input: { kind: "erc4626Asset", asset: ASSET_A, amount: 700n },
-      output: { kind: "erc4626Asset" },
+      output: { kind: "erc4626Asset", amountOutMinimum: 0n },
       refundRecipient: REFUND_TO,
     });
 
@@ -153,7 +153,7 @@ describe("composable swap settlement builders", () => {
       params,
       simpleRouter: ROUTER,
       input: { kind: "native" },
-      output: { kind: "erc4626Asset" },
+      output: { kind: "erc4626Asset", amountOutMinimum: 0n },
       wrappedNative: WETH,
     });
 
@@ -198,7 +198,7 @@ describe("composable swap settlement builders", () => {
       params: multiIn,
       simpleRouter: ROUTER,
       input: { kind: "nativeErc4626Asset", wethPullAmount: 250n },
-      output: { kind: "erc4626Asset" },
+      output: { kind: "erc4626Asset", amountOutMinimum: 0n },
       wrappedNative: WETH,
     });
     const inSteps = decodeRouterMulticall(inData);
@@ -298,6 +298,7 @@ describe("composable swap settlement builders", () => {
         externalRouter: EXT_ROUTER,
         externalRouterCalldata: "0x1234",
         tradesVaultShares: true,
+        amountInMaximum: 1_200n,
       },
     });
 
@@ -339,6 +340,41 @@ describe("composable swap settlement builders", () => {
           input: { kind: "erc4626Asset", asset: ASSET_A, amount: 100n },
         }),
       /simpleRouter is required/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: baseExactInSingle,
+          simpleRouter: ROUTER,
+          input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_000n },
+          fallback: {
+            executor: EXECUTOR,
+            externalRouter: EXT_ROUTER,
+            externalRouterCalldata: "0x1234",
+            tradesVaultShares: true,
+          },
+        }),
+      /fallback\.amountInMaximum is required when tradesVaultShares is true/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...baseExactInSingle, tokenOut: VAULT_B },
+          simpleRouter: ROUTER,
+          output: { kind: "nativeErc4626Asset", asset: ASSET_B, amountOutMinimum: 100n },
+          wrappedNative: WETH,
+        }),
+      /does not match wrapped native token/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...baseExactInSingle, tokenOut: WETH_VAULT },
+          simpleRouter: ROUTER,
+          output: { kind: "nativeErc4626Asset", amountOutMinimum: -1n },
+          wrappedNative: WETH,
+        }),
+      /amountOutMinimum must be non-negative/,
     );
   });
 
@@ -390,17 +426,18 @@ describe("composable swap settlement builders", () => {
       /fallback\.amountInMaximum is required/,
     );
 
-    // erc4626Asset output without amountOutMinimum switches tokenOut to asset -> requires fallback.amountOutMinimum
-    assert.throws(
-      () =>
-        sdk.prepareExactInputSingleSwapCalldata({
-          params: { ...baseExactInSingle, tokenIn: USDC, tokenOut: VAULT_B },
-          simpleRouter: ROUTER,
-          output: { kind: "erc4626Asset", asset: ASSET_B },
-          fallback: baseFallback,
-        }),
-      /fallback\.amountOutMinimum/,
+    // erc4626Asset output with amountOutMinimum = 0n (explicit opt-out) uses 0n on fallback when fallback.amountOutMinimum is omitted
+    const zeroMinFallback = sdk.prepareExactInputSingleSwapCalldata({
+      params: { ...baseExactInSingle, tokenIn: USDC, tokenOut: VAULT_B },
+      simpleRouter: ROUTER,
+      output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 0n },
+      fallback: baseFallback,
+    });
+    const zeroMinSeq = decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data: zeroMinFallback });
+    const zeroMinSteps = decodeRouterMulticall(
+      (zeroMinSeq.args[0] as readonly { data: Hex }[])[1]!.data,
     );
+    assert.equal((zeroMinSteps[0]!.args[3] as { amountOutMinimum: bigint }).amountOutMinimum, 0n);
 
     // erc4626Asset input with sharesPullAmount -> input.amount alone under-counts total input
     assert.throws(
@@ -419,7 +456,7 @@ describe("composable swap settlement builders", () => {
       params: { ...baseExactInSingle, tokenIn: WETH_VAULT, tokenOut: VAULT_B },
       simpleRouter: ROUTER,
       input: { kind: "nativeErc4626Asset" },
-      output: { kind: "erc4626Asset", asset: ASSET_B },
+      output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 750n },
       wrappedNative: WETH,
       fallback: {
         ...baseFallback,
@@ -486,6 +523,7 @@ describe("composable liquidity-add settlement builders", () => {
     const data = sdk.prepareAddLiquidityWeightedCalldata({
       params: { ...weightedParams, owner: OWNER },
       liquidityAdder: ADDER,
+      wrappedNative: WETH,
       token0: { kind: "native" },
       token1: { kind: "erc4626Asset", vault: VAULT_B, asset: ASSET_B, amount: 5_000n },
     });
@@ -677,6 +715,38 @@ describe("composable liquidity-add settlement builders", () => {
           token1: { kind: "erc4626Asset", vault: WETH_VAULT, asset: WETH, amount: 1_000n },
         }),
       /wrapERC4626 consumes held ETH/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareAddLiquidityWeightedCalldata({
+          params: weightedParams,
+          liquidityAdder: ADDER,
+          refundRecipient: REFUND_TO,
+          token0: { kind: "native" },
+          token1: { kind: "erc4626Asset", vault: WETH_VAULT, asset: WETH, amount: 1_000n },
+        }),
+      /wrappedNative, chainId, or native leg weth is required/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareAddLiquidityWeightedCalldata({
+          params: weightedParams,
+          liquidityAdder: ADDER,
+          refundRecipient: REFUND_TO,
+          wrappedNative: WETH,
+          token0: { kind: "nativeErc4626Asset", vault: WETH_VAULT },
+          token1: { kind: "erc4626Asset", vault: VAULT_B, asset: WETH, amount: 1_000n },
+        }),
+      /wrapERC4626 consumes held ETH/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareAddLiquidityWeightedCalldata({
+          params: weightedParams,
+          token0: { kind: "native" },
+          token1: { kind: "direct" },
+        }),
+      /PAYER_BALANCE is only valid in ThisPayer/,
     );
   });
 });
