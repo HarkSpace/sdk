@@ -199,6 +199,14 @@ function buildInputPrefixCalls(
     throw new Error("nativeErc4626Asset sharesPullAmount must be non-negative");
   }
   const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset input settlement");
+  if (input.asset) {
+    const knownWeth = resolveOptionalWrappedNative(chainId, wrappedNative);
+    if (knownWeth && !isAddressEqual(input.asset, knownWeth)) {
+      throw new Error(
+        `nativeErc4626Asset input.asset (${input.asset}) does not match wrapped native token (${knownWeth})`,
+      );
+    }
+  }
   const calls: Hex[] = [];
   if (input.wethPullAmount !== undefined && input.wethPullAmount > 0n) {
     const weth = resolveOptionalWrappedNative(chainId, wrappedNative, input.asset);
@@ -277,16 +285,20 @@ function buildInputCleanupCalls(
   if (input.kind === "native") {
     return [encodeRefundETHCalldata()];
   }
-  if (!isExactOutput) return [];
-  if (input.kind === "erc4626Asset") {
-    return [encodeUnwrapERC4626Calldata(poolTokenIn, refundRecipient)];
-  }
   if (input.kind === "nativeErc4626Asset") {
+    if (!isExactOutput) {
+      return [encodeRefundETHCalldata()];
+    }
     const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset exact-output refund");
     return [
       encodeUnwrapERC4626Calldata(poolTokenIn, router),
       encodeUnwrapWETH9Calldata(0n, refundRecipient),
+      encodeRefundETHCalldata(),
     ];
+  }
+  if (!isExactOutput) return [];
+  if (input.kind === "erc4626Asset") {
+    return [encodeUnwrapERC4626Calldata(poolTokenIn, refundRecipient)];
   }
   return [];
 }
@@ -403,12 +415,13 @@ function buildFallbackMulticall(
     (output.kind === "erc4626Asset" ||
       output.kind === "nativeErc4626Asset" ||
       output.kind === "native") &&
-    output.amountOutMinimum !== undefined
+    output.amountOutMinimum !== undefined &&
+    output.amountOutMinimum > 0n
   ) {
     amountOutMinimum = output.amountOutMinimum;
   } else if (!isAddressEqual(tokenOut, poolTokenOut)) {
     throw new Error(
-      "fallback.amountOutMinimum (or output.amountOutMinimum) is required when the fallback output token differs from the pool token",
+      "fallback.amountOutMinimum (or a positive output.amountOutMinimum) is required when the fallback output token differs from the pool token",
     );
   } else {
     amountOutMinimum = baseExternalParams.amountOutMinimum;

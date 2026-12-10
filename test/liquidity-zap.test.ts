@@ -291,6 +291,7 @@ describe("composable zap settlement builders", () => {
         "zapInThisPayer",
         "unwrapERC4626",
         "unwrapWETH9",
+        "refundETH",
         "sweepToken",
       ],
     );
@@ -299,7 +300,7 @@ describe("composable zap settlement builders", () => {
     assert.deepEqual(steps[2]!.args, [USDC, 500n]);
     assert.deepEqual(steps[4]!.args, [WETH_VAULT, ZAP]);
     assert.deepEqual(steps[5]!.args, [0n, OWNER]);
-    assert.deepEqual(steps[6]!.args, [USDC, 0n, OWNER]);
+    assert.deepEqual(steps[7]!.args, [USDC, 0n, OWNER]);
   });
 
   it("rejects invalid settlement combinations", () => {

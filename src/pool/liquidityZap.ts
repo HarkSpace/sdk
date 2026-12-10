@@ -583,6 +583,7 @@ function appendThisPayerZapLegCalls(
   cleanup.push(
     encodeUnwrapERC4626Calldata(leg.vault, liquidityZap),
     encodeUnwrapWETH9Calldata(0n, refundRecipient),
+    encodeRefundETHCalldata(),
   );
 }
 

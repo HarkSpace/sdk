@@ -458,7 +458,8 @@ explicit ownership). Set `token0` / `token1` independently to `"direct"`, `"nati
 `"erc4626Asset"`, or `"nativeErc4626Asset"`. Pass `PAYER_BALANCE` for vault (`erc4626Asset` /
 `nativeErc4626Asset`) and `native` leg caps **when using ERC-4626 (`ThisPayer`) mode** — never on a
 `direct` leg or when neither leg is a vault (those paths take explicit amounts). Provide
-`refundRecipient` (or `params.owner`) for leftover sweeps/unwraps.
+`refundRecipient` (defaults to `params.owner` — third-party payers / relayers should set
+`refundRecipient` explicitly so leftovers return to the payer).
 
 <!-- snippet: examples/addLiquidityErc4626.ts -->
 ```typescript

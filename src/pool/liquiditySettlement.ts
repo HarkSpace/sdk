@@ -186,6 +186,7 @@ function appendThisPayerLegCalls(
   cleanup.push(
     encodeUnwrapERC4626Calldata(leg.vault, liquidityAdder),
     encodeUnwrapWETH9Calldata(0n, refundRecipient),
+    encodeRefundETHCalldata(),
   );
 }
 

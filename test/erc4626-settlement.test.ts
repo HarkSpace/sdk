@@ -204,7 +204,7 @@ describe("composable swap settlement builders", () => {
     const inSteps = decodeRouterMulticall(inData);
     assert.deepEqual(
       inSteps.map((s) => s.functionName),
-      ["pull", "wrapERC4626", "exactInputThisPayer", "unwrapERC4626"],
+      ["pull", "wrapERC4626", "exactInputThisPayer", "unwrapERC4626", "refundETH"],
     );
     assert.deepEqual(inSteps[0]!.args, [WETH, 250n]);
     assert.deepEqual(inSteps[1]!.args, [WETH_VAULT, ROUTER]);
@@ -229,7 +229,7 @@ describe("composable swap settlement builders", () => {
     const outSteps = decodeRouterMulticall(outData);
     assert.deepEqual(
       outSteps.map((s) => s.functionName),
-      ["wrapERC4626", "exactOutputThisPayer", "unwrapERC4626", "unwrapWETH9"],
+      ["wrapERC4626", "exactOutputThisPayer", "unwrapERC4626", "unwrapWETH9", "refundETH"],
     );
     assert.deepEqual(outSteps[2]!.args, [WETH_VAULT, ROUTER]);
     assert.deepEqual(outSteps[3]!.args, [0n, REFUND_TO]);
@@ -359,6 +359,16 @@ describe("composable swap settlement builders", () => {
     assert.throws(
       () =>
         sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...baseExactInSingle, tokenIn: VAULT_A },
+          simpleRouter: ROUTER,
+          input: { kind: "nativeErc4626Asset", asset: ASSET_A },
+          wrappedNative: WETH,
+        }),
+      /does not match wrapped native token/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
           params: { ...baseExactInSingle, tokenOut: VAULT_B },
           simpleRouter: ROUTER,
           output: { kind: "nativeErc4626Asset", asset: ASSET_B, amountOutMinimum: 100n },
@@ -401,7 +411,7 @@ describe("composable swap settlement builders", () => {
     const nativeSteps = decodeRouterMulticall(nativeData);
     assert.deepEqual(
       nativeSteps.map((s) => s.functionName),
-      ["wrapERC4626", "pull", "exactInputSingleThisPayer"],
+      ["wrapERC4626", "pull", "exactInputSingleThisPayer", "refundETH"],
     );
     assert.deepEqual(nativeSteps[1]!.args, [WETH_VAULT, 300n]);
   });
@@ -426,18 +436,17 @@ describe("composable swap settlement builders", () => {
       /fallback\.amountInMaximum is required/,
     );
 
-    // erc4626Asset output with amountOutMinimum = 0n (explicit opt-out) uses 0n on fallback when fallback.amountOutMinimum is omitted
-    const zeroMinFallback = sdk.prepareExactInputSingleSwapCalldata({
-      params: { ...baseExactInSingle, tokenIn: USDC, tokenOut: VAULT_B },
-      simpleRouter: ROUTER,
-      output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 0n },
-      fallback: baseFallback,
-    });
-    const zeroMinSeq = decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data: zeroMinFallback });
-    const zeroMinSteps = decodeRouterMulticall(
-      (zeroMinSeq.args[0] as readonly { data: Hex }[])[1]!.data,
+    // erc4626Asset output with amountOutMinimum = 0n (opt-out) must NOT silently pass 0n to the external fallback
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...baseExactInSingle, tokenIn: USDC, tokenOut: VAULT_B },
+          simpleRouter: ROUTER,
+          output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 0n },
+          fallback: baseFallback,
+        }),
+      /fallback\.amountOutMinimum/,
     );
-    assert.equal((zeroMinSteps[0]!.args[3] as { amountOutMinimum: bigint }).amountOutMinimum, 0n);
 
     // erc4626Asset input with sharesPullAmount -> input.amount alone under-counts total input
     assert.throws(
@@ -657,6 +666,7 @@ describe("composable liquidity-add settlement builders", () => {
         "addLiquidityExactSharesThisPayer",
         "unwrapERC4626",
         "unwrapWETH9",
+        "refundETH",
         "sweepToken",
       ],
     );
