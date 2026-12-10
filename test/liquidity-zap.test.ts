@@ -1,0 +1,362 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { decodeFunctionData, getAddress, zeroAddress, type Hex, type PublicClient } from "viem";
+import { MetricOmmPoolLiquidityZapAbi } from "../src/abis/index.js";
+import * as sdk from "../src/index.js";
+
+const ZAP = getAddress("0x00000000000000000000000000000000000000cc");
+const POOL = getAddress("0x0000000000000000000000000000000000000001");
+const OWNER = getAddress("0x00000000000000000000000000000000000000ee");
+const REFUND_TO = getAddress("0x00000000000000000000000000000000000000dd");
+const WETH = getAddress("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC = getAddress("0x0000000000000000000000000000000000000010");
+const ASSET_A = getAddress("0x0000000000000000000000000000000000000011");
+const VAULT_A = getAddress("0x0000000000000000000000000000000000000021");
+const ASSET_B = getAddress("0x0000000000000000000000000000000000000012");
+const VAULT_B = getAddress("0x0000000000000000000000000000000000000022");
+const WETH_VAULT = getAddress("0x0000000000000000000000000000000000000023");
+
+function decodeZapMulticall(data: Hex) {
+  const outer = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
+  assert.equal(outer.functionName, "multicall");
+  const calls = outer.args[0] as readonly Hex[];
+  return calls.map((call) => decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data: call }));
+}
+
+describe("buildZapWeights", () => {
+  it("sorts bins ascending and defaults to uniform weights of 1n", () => {
+    const result = sdk.buildZapWeights([2, -1, 0]);
+    assert.deepEqual(result, {
+      binIdxs: [-1n, 0n, 2n],
+      shares: [1n, 1n, 1n],
+    });
+  });
+
+  it("preserves exact positive integer weights while sorting with their bins", () => {
+    const result = sdk.buildZapWeights([1, -2, 0], [10, 30, 20]);
+    assert.deepEqual(result, {
+      binIdxs: [-2n, 0n, 1n],
+      shares: [30n, 20n, 10n],
+    });
+  });
+
+  it("scales fractional weights into positive bigints preserving ratios", () => {
+    const result = sdk.buildZapWeights([-1, 0, 1], [0.25, 0.5, 0.25]);
+    assert.deepEqual(result, {
+      binIdxs: [-1n, 0n, 1n],
+      shares: [1_000_000n, 2_000_000n, 1_000_000n],
+    });
+  });
+
+  it("rejects empty, duplicate, non-integer, mismatched, and non-positive inputs", () => {
+    assert.throws(() => sdk.buildZapWeights([]), /non-empty/);
+    assert.throws(() => sdk.buildZapWeights([0, 0]), /duplicate bin/);
+    assert.throws(() => sdk.buildZapWeights([0.5]), /integer/);
+    assert.throws(() => sdk.buildZapWeights([0, 1], [1]), /same length/);
+    assert.throws(() => sdk.buildZapWeights([0], [0]), /positive finite/);
+    assert.throws(() => sdk.buildZapWeights([0], [-1]), /positive finite/);
+    assert.throws(() => sdk.buildZapWeights([0], [Number.NaN]), /positive finite/);
+  });
+});
+
+describe("zap calldata encoders", () => {
+  const baseParams: sdk.ZapInParams = {
+    pool: POOL,
+    owner: OWNER,
+    salt: 7n,
+    weights: { binIdxs: [-1n, 0n, 1n], shares: [1n, 2n, 1n] },
+    amount0In: 1_000n,
+    amount1In: 0n,
+    minAmount0Deposited: 400n,
+    minAmount1Deposited: 400n,
+    maxDeviationE6: 5_000,
+    binPositionBounds: sdk.UNCONSTRAINED_LIQUIDITY_CURSOR_BOUNDS,
+    deadline: 1_800_000_000n,
+  };
+
+  it("encodeZapInCalldata populates safe defaults and round-trips through ABI", () => {
+    const data = sdk.encodeZapInCalldata(baseParams);
+    const decoded = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
+    assert.equal(decoded.functionName, "zapIn");
+    const arg = decoded.args[0];
+    assert.equal(arg.pool, POOL);
+    assert.equal(arg.owner, OWNER);
+    assert.equal(arg.salt, 7n);
+    assert.deepEqual(arg.weights, { binIdxs: [-1n, 0n, 1n], shares: [1n, 2n, 1n] });
+    assert.equal(arg.amount0In, 1_000n);
+    assert.equal(arg.amount1In, 0n);
+    assert.equal(arg.minAmount0Deposited, 400n);
+    assert.equal(arg.minAmount1Deposited, 400n);
+    assert.equal(arg.minSellPriceX64, 0n);
+    assert.equal(arg.maxBuyPriceX64, sdk.MAX_UINT128);
+    assert.equal(arg.maxDeviationE6, 5_000);
+    assert.equal(arg.maxRefundValue, 0n);
+    assert.equal(arg.maxScaleDiffE6, 0);
+    assert.equal(arg.skipSmallBins, false);
+    assert.equal(arg.valueWeights, false);
+    assert.deepEqual(arg.binPositionBounds, sdk.UNCONSTRAINED_LIQUIDITY_CURSOR_BOUNDS);
+    assert.equal(arg.refundTo, OWNER);
+    assert.equal(arg.deadline, 1_800_000_000n);
+    assert.equal(arg.swapExtensionData, "0x");
+    assert.equal(arg.liquidityExtensionData, "0x");
+  });
+
+  it("encodeZapInThisPayerCalldata encodes zapInThisPayer with PAYER_BALANCE", () => {
+    const data = sdk.encodeZapInThisPayerCalldata({
+      ...baseParams,
+      amount0In: sdk.PAYER_BALANCE,
+      amount1In: sdk.PAYER_BALANCE,
+      refundTo: ZAP,
+      valueWeights: true,
+      skipSmallBins: true,
+    });
+    const decoded = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
+    assert.equal(decoded.functionName, "zapInThisPayer");
+    assert.equal(decoded.args[0].amount0In, sdk.PAYER_BALANCE);
+    assert.equal(decoded.args[0].amount1In, sdk.PAYER_BALANCE);
+    assert.equal(decoded.args[0].refundTo, ZAP);
+    assert.equal(decoded.args[0].valueWeights, true);
+    assert.equal(decoded.args[0].skipSmallBins, true);
+  });
+
+  it("encodeEstimateZapSwapCalldata accepts minimal input", () => {
+    const data = sdk.encodeEstimateZapSwapCalldata({
+      pool: POOL,
+      weights: { binIdxs: [0n], shares: [1n] },
+      amount0In: 500n,
+      amount1In: 0n,
+      maxDeviationE6: 5_000,
+    });
+    const decoded = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
+    assert.equal(decoded.functionName, "estimateZapSwap");
+    assert.equal(decoded.args[0].pool, POOL);
+    assert.equal(decoded.args[0].owner, zeroAddress);
+    assert.equal(decoded.args[0].maxBuyPriceX64, sdk.MAX_UINT128);
+  });
+
+  it("rejects invalid weights, bounds, and numeric ranges", () => {
+    assert.throws(
+      () =>
+        sdk.encodeZapInCalldata({
+          ...baseParams,
+          weights: { binIdxs: [1n, 0n], shares: [1n, 1n] },
+        }),
+      /strictly increasing/,
+    );
+    assert.throws(
+      () =>
+        sdk.encodeZapInCalldata({
+          ...baseParams,
+          weights: { binIdxs: [0n], shares: [0n] },
+        }),
+      /positive/,
+    );
+    assert.throws(
+      () =>
+        sdk.encodeZapInCalldata({
+          ...baseParams,
+          weights: { binIdxs: [0n], shares: [sdk.MAX_ZAP_WEIGHT_SUM + 1n] },
+        }),
+      /MAX_ZAP_WEIGHT_SUM/,
+    );
+    assert.throws(() => sdk.encodeZapInCalldata({ ...baseParams, amount0In: -1n }), /non-negative/);
+    assert.throws(
+      () => sdk.encodeZapInCalldata({ ...baseParams, maxDeviationE6: -1 }),
+      /maxDeviationE6/,
+    );
+    assert.throws(
+      () => sdk.encodeZapInCalldata({ ...baseParams, maxBuyPriceX64: sdk.MAX_UINT128 + 1n }),
+      /maxBuyPriceX64/,
+    );
+  });
+});
+
+describe("composable zap settlement builders", () => {
+  const baseParams: sdk.ZapInParams = {
+    pool: POOL,
+    owner: OWNER,
+    salt: 3n,
+    weights: { binIdxs: [-1n, 0n, 1n], shares: [1n, 1n, 1n] },
+    amount0In: sdk.PAYER_BALANCE,
+    amount1In: sdk.PAYER_BALANCE,
+    minAmount0Deposited: 0n,
+    minAmount1Deposited: 0n,
+    maxDeviationE6: 5_000,
+    binPositionBounds: sdk.UNCONSTRAINED_LIQUIDITY_CURSOR_BOUNDS,
+    deadline: 1_800_000_000n,
+  };
+
+  it("direct + direct emits a single zapIn call without multicall", () => {
+    const directParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
+    assert.equal(
+      sdk.prepareZapInCalldata({ params: directParams }),
+      sdk.encodeZapInCalldata(directParams),
+    );
+  });
+
+  it("native + direct wraps multicall + refundETH matching native helper", () => {
+    const nativeParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
+    const data = sdk.prepareZapInCalldata({
+      params: nativeParams,
+      token0: { kind: "native" },
+    });
+    assert.equal(data, sdk.prepareZapInSupportingNativePaymentCalldata(nativeParams));
+    const steps = decodeZapMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["zapIn", "refundETH"],
+    );
+  });
+
+  it("(native, erc4626Asset) emits pull + wrapERC4626 + wrapETH + zapInThisPayer(refundTo=zap) + unwrapWETH9 + unwrapERC4626", () => {
+    const data = sdk.prepareZapInCalldata({
+      params: baseParams,
+      liquidityZap: ZAP,
+      token0: { kind: "native" },
+      token1: { kind: "erc4626Asset", vault: VAULT_B, asset: ASSET_B, amount: 5_000n },
+    });
+
+    const steps = decodeZapMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "wrapETH", "zapInThisPayer", "unwrapWETH9", "unwrapERC4626"],
+    );
+    assert.deepEqual(steps[0]!.args, [ASSET_B, 5_000n]);
+    assert.deepEqual(steps[1]!.args, [VAULT_B, ZAP]);
+    assert.equal((steps[3]!.args[0] as { refundTo: string }).refundTo, ZAP);
+    assert.deepEqual(steps[4]!.args, [0n, OWNER]);
+    assert.deepEqual(steps[5]!.args, [VAULT_B, OWNER]);
+  });
+
+  it("(erc4626Asset, direct) still sweeps the direct leg when amount1In is 0", () => {
+    const data = sdk.prepareZapInCalldata({
+      params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
+      liquidityZap: ZAP,
+      refundRecipient: REFUND_TO,
+      token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+      token1: { kind: "direct", token: USDC },
+    });
+
+    const steps = decodeZapMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "zapInThisPayer", "unwrapERC4626", "sweepToken"],
+    );
+    assert.deepEqual(steps[3]!.args, [VAULT_A, REFUND_TO]);
+    assert.deepEqual(steps[4]!.args, [USDC, 0n, REFUND_TO]);
+  });
+
+  it("(direct(ASSET_A), erc4626Asset(VAULT_A, ASSET_A)) wraps vault before pulling direct leg", () => {
+    const data = sdk.prepareZapInCalldata({
+      params: { ...baseParams, amount0In: 1_500n, amount1In: sdk.PAYER_BALANCE },
+      liquidityZap: ZAP,
+      refundRecipient: REFUND_TO,
+      token0: { kind: "direct", token: ASSET_A },
+      token1: {
+        kind: "erc4626Asset",
+        vault: VAULT_A,
+        asset: ASSET_A,
+        amount: 2_000n,
+        sharesPullAmount: 100n,
+      },
+    });
+
+    const steps = decodeZapMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      ["pull", "wrapERC4626", "pull", "pull", "zapInThisPayer", "sweepToken", "unwrapERC4626"],
+    );
+    assert.deepEqual(steps[0]!.args, [ASSET_A, 2_000n]);
+    assert.deepEqual(steps[1]!.args, [VAULT_A, ZAP]);
+    assert.deepEqual(steps[2]!.args, [VAULT_A, 100n]);
+    assert.deepEqual(steps[3]!.args, [ASSET_A, 1_500n]);
+  });
+
+  it("(nativeErc4626Asset, direct) wraps WETH vault and unwraps vault -> WETH -> ETH in cleanup", () => {
+    const data = sdk.prepareZapInCalldata({
+      params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 500n },
+      liquidityZap: ZAP,
+      token0: { kind: "nativeErc4626Asset", vault: WETH_VAULT, wethPullAmount: 200n, weth: WETH },
+      token1: { kind: "direct", token: USDC },
+    });
+
+    const steps = decodeZapMulticall(data);
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      [
+        "pull",
+        "wrapERC4626",
+        "pull",
+        "zapInThisPayer",
+        "unwrapERC4626",
+        "unwrapWETH9",
+        "sweepToken",
+      ],
+    );
+    assert.deepEqual(steps[0]!.args, [WETH, 200n]);
+    assert.deepEqual(steps[1]!.args, [WETH_VAULT, ZAP]);
+    assert.deepEqual(steps[2]!.args, [USDC, 500n]);
+    assert.deepEqual(steps[4]!.args, [WETH_VAULT, ZAP]);
+    assert.deepEqual(steps[5]!.args, [0n, OWNER]);
+    assert.deepEqual(steps[6]!.args, [USDC, 0n, OWNER]);
+  });
+
+  it("rejects invalid settlement combinations", () => {
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: baseParams,
+          liquidityZap: ZAP,
+          token0: { kind: "native" },
+          token1: { kind: "native" },
+        }),
+      /both token0 and token1/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: baseParams,
+          liquidityZap: ZAP,
+          token0: { kind: "native", weth: WETH },
+          token1: { kind: "erc4626Asset", vault: WETH_VAULT, asset: WETH, amount: 100n },
+        }),
+      /wrapERC4626 consumes held ETH/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: baseParams,
+          token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 100n },
+          token1: { kind: "direct", token: USDC },
+        }),
+      /liquidityZap is required/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: { ...baseParams, amount1In: 0n },
+          liquidityZap: ZAP,
+          token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 100n },
+          token1: { kind: "direct" },
+        }),
+      /token1\.token is required/,
+    );
+  });
+});
+
+describe("resolveLiquidityZapAddress", () => {
+  it("returns explicit override and throws when chain has no bundled liquidityZap", async () => {
+    const fakeClient = { chain: { id: sdk.ChainId.ETHEREUM } } as unknown as PublicClient;
+    assert.equal(
+      await sdk.resolveLiquidityZapAddress({
+        publicClient: fakeClient,
+        liquidityZapAddress: ZAP,
+      }),
+      ZAP,
+    );
+    await assert.rejects(
+      () => sdk.resolveLiquidityZapAddress({ publicClient: fakeClient }),
+      /no bundled liquidityZap address/,
+    );
+  });
+});

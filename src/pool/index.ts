@@ -93,3 +93,25 @@ export {
   computeLiquidityCursorBounds,
   type ComputeLiquidityCursorBoundsParams,
 } from "./cursorBounds.js";
+
+export {
+  MAX_ZAP_WEIGHT_SUM,
+  buildZapWeights,
+  buildZapInParams,
+  encodeZapInCalldata,
+  encodeZapInThisPayerCalldata,
+  encodeEstimateZapSwapCalldata,
+  prepareZapInSupportingNativePaymentCalldata,
+  prepareZapInCalldata,
+  resolveLiquidityZapAddress,
+  estimateZapSwap,
+  simulateZapIn,
+  type ZapInParams,
+  type ZapInResult,
+  type EstimateZapSwapResult,
+  type EstimateZapSwapInput,
+  type BuildZapInParamsParams,
+  type PrepareZapInOptions,
+  type EstimateZapSwapParams,
+  type SimulateZapInParams,
+} from "./liquidityZap.js";

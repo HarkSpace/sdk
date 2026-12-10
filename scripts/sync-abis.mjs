@@ -92,6 +92,18 @@ const contracts = [
       "@metric",
       "periphery",
       "contracts",
+      "MetricOmmPoolLiquidityZap.sol",
+      "MetricOmmPoolLiquidityZap.json",
+    ),
+    outputPath: path.join("src", "abis", "MetricOmmPoolLiquidityZap.ts"),
+    exportName: "MetricOmmPoolLiquidityZapAbi",
+  },
+  {
+    artifactPath: path.join(
+      "artifacts",
+      "@metric",
+      "periphery",
+      "contracts",
       "extensions",
       "DepositAllowlistExtension.sol",
       "DepositAllowlistExtension.json",

@@ -29,6 +29,7 @@ import { swapEthForToken, swapTokenForEth } from "../examples/swapNativeEth.js";
 import { swapSingleHop } from "../examples/swapSingleHop.js";
 import { swapWithExternalFallback } from "../examples/swapWithExternalFallback.js";
 import { getStopLossStatus } from "../examples/stopLossStatus.js";
+import { zapLiquidity } from "../examples/zapLiquidity.js";
 import { getPoolAddressFromCreateReceipt } from "./shared/getPoolAddressFromCreateReceipt.js";
 import {
   PATH_SWAP_LIQUIDITY_DELTAS,
@@ -646,6 +647,62 @@ describe("docs examples", async () => {
       assert.equal(
         await sdk.isPoolRegistered(env.publicClient, oracle.address, feedId, pool),
         true,
+      );
+    });
+
+    it("zaps single-sided token0 liquidity via MetricOmmPoolLiquidityZap", async () => {
+      const { viem: hardhatViem } = await network.connect("hardhat");
+      const [zapDeployer, zapLp] = await hardhatViem.getWalletClients();
+      const env = await deployMetricTestEnv(hardhatViem, zapDeployer);
+      const zap = await hardhatViem.deployContract("MetricOmmPoolLiquidityZapHarness", [
+        env.factory.address,
+        env.weth.address,
+      ]);
+      const pool = await createPoolViaFactory(env, zapDeployer);
+      await seedPoolLiquidity(
+        env,
+        zapDeployer,
+        pool,
+        env.token0.address,
+        env.token1.address,
+        POSITION_SALT,
+        { deltas: PATH_SWAP_LIQUIDITY_DELTAS },
+      );
+
+      const amount0In = parseUnits("10", 18);
+      await env.token0.write.mint([zapLp.account.address, amount0In]);
+      const block = await env.publicClient.getBlock();
+
+      const { hash, estimate, preview, salt } = await zapLiquidity({
+        publicClient: env.publicClient,
+        walletClient: zapLp,
+        addresses: localChainAddresses(env),
+        liquidityZap: zap.address,
+        pool,
+        token0: env.token0.address,
+        amount0In,
+        bins: SEEDED_BINS,
+        weights: [1, 2, 3, 2, 1],
+        deadline: block.timestamp + 3_600n,
+        salt: 9n,
+      });
+
+      await waitForSuccess(env, hash);
+      assert.equal(estimate.swapNeeded, true);
+      assert.equal(estimate.zeroForOne, true);
+      assert.ok(preview.amount0Deposited > 0n && preview.amount1Deposited > 0n);
+
+      const shares = await sdk.getPositionSharesForBins(
+        env.publicClient,
+        env.dataProvider.address,
+        pool,
+        zapLp.account.address,
+        salt,
+        SEEDED_BINS,
+      );
+      assert.deepEqual(
+        shares.map((s) => s.shares),
+        [...preview.shares],
       );
     });
   });

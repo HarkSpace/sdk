@@ -7,6 +7,7 @@ export { MetricOmmPoolDataProviderAbi } from "./MetricOmmPoolDataProvider.js";
 export { MetricOmmSimpleRouterAbi } from "./MetricOmmSimpleRouter.js";
 export { MetricOmmSwapQuoterAbi } from "./MetricOmmSwapQuoter.js";
 export { MetricOmmPoolLiquidityAdderAbi } from "./MetricOmmPoolLiquidityAdder.js";
+export { MetricOmmPoolLiquidityZapAbi } from "./MetricOmmPoolLiquidityZap.js";
 export { MetricOmmPoolFactoryAbi } from "./MetricOmmPoolFactory.js";
 export { DepositAllowlistExtensionAbi } from "./DepositAllowlistExtension.js";
 export { SwapAllowlistExtensionAbi } from "./SwapAllowlistExtension.js";

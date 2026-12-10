@@ -33,6 +33,8 @@ const config: HardhatUserConfig = {
       "@metric/periphery/contracts/MetricOmmSimpleRouter.sol",
       "@metric/periphery/contracts/base/ExternalSwapExecutor.sol",
       "@metric/periphery/contracts/MetricOmmPoolLiquidityAdder.sol",
+      "@metric/periphery/contracts/MetricOmmPoolLiquidityZap.sol",
+      "@metric/periphery/test/helpers/MetricOmmPoolLiquidityZapHarness.sol",
       "@metric/periphery/contracts/extensions/DepositAllowlistExtension.sol",
       "@metric/periphery/contracts/extensions/SwapAllowlistExtension.sol",
       "@metric/periphery/contracts/extensions/PriceVelocityGuardExtension.sol",

@@ -7,6 +7,7 @@ import { MetricOmmPoolAbi } from "./abis/MetricOmmPool.js";
 import { MetricOmmPoolDataProviderAbi } from "./abis/MetricOmmPoolDataProvider.js";
 import { MetricOmmSimpleRouterAbi } from "./abis/MetricOmmSimpleRouter.js";
 import { MetricOmmPoolLiquidityAdderAbi } from "./abis/MetricOmmPoolLiquidityAdder.js";
+import { MetricOmmPoolLiquidityZapAbi } from "./abis/MetricOmmPoolLiquidityZap.js";
 import { MetricOmmPoolFactoryAbi } from "./abis/MetricOmmPoolFactory.js";
 import { MetricOmmSwapQuoterAbi } from "./abis/MetricOmmSwapQuoter.js";
 import { OracleProviderAbi } from "./abis/OracleProvider.js";
@@ -43,6 +44,7 @@ export const DATA_PROVIDER_ABI = MetricOmmPoolDataProviderAbi as Abi;
 export const SIMPLE_ROUTER_ABI = MetricOmmSimpleRouterAbi as Abi;
 export const QUOTER_ABI = MetricOmmSwapQuoterAbi as Abi;
 export const LIQUIDITY_ADDER_ABI = MetricOmmPoolLiquidityAdderAbi as Abi;
+export const LIQUIDITY_ZAP_ABI = MetricOmmPoolLiquidityZapAbi as Abi;
 export const POOL_FACTORY_ABI = MetricOmmPoolFactoryAbi as Abi;
 export const IMMUTABLE_APP_POOL_HELPER_ABI = ImmutableAppPoolHelperAbi as Abi;
 /** Abuse-protected providers oracle (pool registration + blacklist). */
