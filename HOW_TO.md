@@ -497,9 +497,6 @@ weighted bin shape by swapping the excess token in the same pool and refunding a
 target value proportions at the pre-swap mid price. Simulate with `simulateZapIn` to set
 `minAmount0Deposited` / `minAmount1Deposited` from the expected deposit minus slippage.
 
-> Note: `addresses.liquidityZap` is `null` until the zap contract is deployed; pass `liquidityZap`
-> explicitly.
-
 <!-- snippet: examples/zapLiquidity.ts -->
 ```typescript
 import { erc20Abi } from "viem";

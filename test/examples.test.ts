@@ -41,6 +41,7 @@ import { deployRegistrationMocks } from "./shared/registrationMocks.js";
 import {
   approveTokensForSimpleRouter,
   createPoolViaFactory,
+  deployLinkedLiquidityZap,
   deployMetricTestEnv,
   type MetricTestEnv,
 } from "./shared/testEnv.js";
@@ -654,10 +655,11 @@ describe("docs examples", async () => {
       const { viem: hardhatViem } = await network.connect("hardhat");
       const [zapDeployer, zapLp] = await hardhatViem.getWalletClients();
       const env = await deployMetricTestEnv(hardhatViem, zapDeployer);
-      const zap = await hardhatViem.deployContract("MetricOmmPoolLiquidityZapHarness", [
+      const zap = await deployLinkedLiquidityZap(
+        hardhatViem,
         env.factory.address,
         env.weth.address,
-      ]);
+      );
       const pool = await createPoolViaFactory(env, zapDeployer);
       await seedPoolLiquidity(
         env,

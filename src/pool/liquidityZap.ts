@@ -679,13 +679,7 @@ export async function resolveLiquidityZapAddress(params: {
     return params.liquidityZapAddress;
   }
   const chainId = params.publicClient.chain?.id ?? (await params.publicClient.getChainId());
-  const addresses = getAddressesOrThrow(chainId);
-  if (!addresses.liquidityZap) {
-    throw new Error(
-      `Chain ${chainId} has no bundled liquidityZap address in this SDK; pass liquidityZapAddress explicitly`,
-    );
-  }
-  return addresses.liquidityZap;
+  return getAddressesOrThrow(chainId).liquidityZap;
 }
 
 /**

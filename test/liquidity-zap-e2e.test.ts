@@ -13,7 +13,11 @@ import {
   seedPoolLiquidity,
   STOP_LOSS_LIQUIDITY_DELTAS,
 } from "./shared/poolLiquidity.js";
-import { createPoolViaFactory, deployMetricTestEnv } from "./shared/testEnv.js";
+import {
+  createPoolViaFactory,
+  deployLinkedLiquidityZap,
+  deployMetricTestEnv,
+} from "./shared/testEnv.js";
 
 const ERC20_BALANCE_ABI = [
   {
@@ -38,10 +42,7 @@ describe("MetricOmmPoolLiquidityZap E2E", () => {
     const { viem } = await network.connect("hardhat");
     const [deployer, lp] = await viem.getWalletClients();
     const env = await deployMetricTestEnv(viem, deployer);
-    const zap = await viem.deployContract("MetricOmmPoolLiquidityZapHarness", [
-      env.factory.address,
-      env.weth.address,
-    ]);
+    const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
 
     const pool = await createPoolViaFactory(env, deployer);
     await seedPoolLiquidity(env, deployer, pool, env.token0.address, env.token1.address, 0n, {
@@ -137,10 +138,7 @@ describe("MetricOmmPoolLiquidityZap E2E", () => {
     const { viem } = await network.connect("hardhat");
     const [deployer, lp] = await viem.getWalletClients();
     const env = await deployMetricTestEnv(viem, deployer);
-    const zap = await viem.deployContract("MetricOmmPoolLiquidityZapHarness", [
-      env.factory.address,
-      env.weth.address,
-    ]);
+    const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
 
     const wethOracle = await deployOracleForPair(viem, env.weth.address, env.token1.address);
     const pool = await createPoolForPair(
@@ -202,10 +200,7 @@ describe("MetricOmmPoolLiquidityZap E2E", () => {
     const { viem } = await network.connect("hardhat");
     const [deployer, lp] = await viem.getWalletClients();
     const env = await deployMetricTestEnv(viem, deployer);
-    const zap = await viem.deployContract("MetricOmmPoolLiquidityZapHarness", [
-      env.factory.address,
-      env.weth.address,
-    ]);
+    const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
 
     const pool = await createPoolViaFactory(env, deployer);
     await seedPoolLiquidity(env, deployer, pool, env.token0.address, env.token1.address, 0n, {

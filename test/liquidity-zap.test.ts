@@ -377,18 +377,23 @@ describe("composable zap settlement builders", () => {
 });
 
 describe("resolveLiquidityZapAddress", () => {
-  it("returns explicit override and throws when chain has no bundled liquidityZap", async () => {
-    const fakeClient = { chain: { id: sdk.ChainId.ETHEREUM } } as unknown as PublicClient;
+  it("returns explicit override, falls back to bundled chain address, and throws on unsupported chains", async () => {
+    const ethClient = { chain: { id: sdk.ChainId.ETHEREUM } } as unknown as PublicClient;
     assert.equal(
       await sdk.resolveLiquidityZapAddress({
-        publicClient: fakeClient,
+        publicClient: ethClient,
         liquidityZapAddress: ZAP,
       }),
       ZAP,
     );
+    assert.equal(
+      await sdk.resolveLiquidityZapAddress({ publicClient: ethClient }),
+      sdk.ADDRESSES[sdk.ChainId.ETHEREUM].liquidityZap,
+    );
+    const unsupportedClient = { chain: { id: 10 } } as unknown as PublicClient;
     await assert.rejects(
-      () => sdk.resolveLiquidityZapAddress({ publicClient: fakeClient }),
-      /no bundled liquidityZap address/,
+      () => sdk.resolveLiquidityZapAddress({ publicClient: unsupportedClient }),
+      /Chain 10 has no v1 deployment/,
     );
   });
 });

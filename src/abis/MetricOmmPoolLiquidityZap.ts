@@ -3,6 +3,22 @@ export const MetricOmmPoolLiquidityZapAbi = [
     inputs: [
       {
         internalType: "address",
+        name: "factory",
+        type: "address",
+      },
+      {
+        internalType: "address",
+        name: "weth",
+        type: "address",
+      },
+    ],
+    stateMutability: "nonpayable",
+    type: "constructor",
+  },
+  {
+    inputs: [
+      {
+        internalType: "address",
         name: "target",
         type: "address",
       },
@@ -1146,7 +1162,7 @@ export const MetricOmmPoolLiquidityZapAbi = [
           },
         ],
         internalType: "struct IMetricOmmPoolLiquidityZap.ZapInResult",
-        name: "result",
+        name: "",
         type: "tuple",
       },
     ],
@@ -1293,7 +1309,7 @@ export const MetricOmmPoolLiquidityZapAbi = [
           },
         ],
         internalType: "struct IMetricOmmPoolLiquidityZap.ZapInParams",
-        name: "",
+        name: "params",
         type: "tuple",
       },
     ],

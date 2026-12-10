@@ -98,15 +98,17 @@ The protocol contracts have the same address on every chain:
 | -------- | ------- |
 | MetricOmmPoolFactory | `0x2a53833cc95548cf52c7b159110e22D3a9018f32` |
 | MetricOmmPoolDeployer | `0x2E0A99A2E352043d1CA489cF45bf7B511BCcC738` |
-| MetricOmmPoolLiquidityAdder | `0xC32f6CdDCf07372117d601B1005Dd0D0949Bb5a1` |
+| MetricOmmPoolLiquidityAdder | `0x768587F812460B85adD52Ec6974Ca942E1fEF945` |
+| MetricOmmPoolLiquidityZap | `0x6979D042FC406c6a9dD609428c5F8e486ed5C70f` |
 | MetricOmmPoolDataProvider | `0x9831026ce8D3C797D629A34D3200195194861116` |
-| MetricOmmSimpleRouter | `0xA4bEC5D6641CcC1f22dA7FC1fFCaAD9691a7c633` |
-| ExternalSwapExecutor | `0x712acb2b94fa29B1b6fBA2D1EB9244B0E63bC2f8` |
+| MetricOmmSimpleRouter | `0xfbE0C77E5Ac02bAd241fd430307478Eb91A8A92B` |
+| ExternalSwapExecutor | `0xBD083a5F73E4762a3F08C101661fFD236dE31227` |
 | MetricOmmSwapQuoter | `0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c` |
 | DepositAllowlistExtension | `0x65FBa4Ee8f50772aB384f19e5520DdA420B1B47D` |
 | SwapAllowlistExtension | `0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582` |
 | OracleValueStopLossExtension | `0xE4038fA09f0bB9963068afaF97BE0c045155090D` |
 | PriceVelocityGuardExtension | `0xEbc53e61078976118E384f110c262A263decB84B` |
+| BinShareCapExtension | `0x84fb7d80bD71766033D7a3BE5bDA6795E12800E9` |
 | ImmutableAppPoolHelper (not on Elysium) | `0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37` |
 | AnchoredProviderFactory (not on Elysium) | `0x68c719EfA61e067330cCBBA648BD1310E79e4399` |
 | ImmutableAppPoolHelper, legacy version 1 (existing pools; not on Elysium) | `0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` |

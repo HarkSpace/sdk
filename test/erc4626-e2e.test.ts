@@ -14,7 +14,11 @@ import {
   seedPoolLiquidity,
   STOP_LOSS_LIQUIDITY_DELTAS,
 } from "./shared/poolLiquidity.js";
-import { deployMetricTestEnv, type MetricTestEnv } from "./shared/testEnv.js";
+import {
+  deployLinkedLiquidityZap,
+  deployMetricTestEnv,
+  type MetricTestEnv,
+} from "./shared/testEnv.js";
 
 const VAULT_POOL_SALT =
   "0x0000000000000000000000000000000000000000000000000000000000000e46" as const;
@@ -22,10 +26,7 @@ const VAULT_POOL_SALT =
 async function deployVaultEnv(viem: any) {
   const [deployer, user] = await viem.getWalletClients();
   const env = await deployMetricTestEnv(viem, deployer);
-  const zap = await viem.deployContract("MetricOmmPoolLiquidityZapHarness", [
-    env.factory.address,
-    env.weth.address,
-  ]);
+  const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
 
   // Underlying xStock-like token (18 dec) wrapped by MockERC4626, paired with 6-dec token1 (USDC-like).
   const asset = await viem.deployContract("MockERC20", ["NVDA xStock", "NVDAx", 18]);

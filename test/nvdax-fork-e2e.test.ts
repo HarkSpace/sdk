@@ -8,7 +8,11 @@ import { describe, it } from "node:test";
 import { network } from "hardhat";
 import { erc20Abi, isAddressEqual, maxUint256, parseEther, parseUnits, type Address } from "viem";
 import * as sdk from "../src/index.js";
-import { deployLinkedPoolDeployer, testBidAskPriceQ64 } from "./shared/testEnv.js";
+import {
+  deployLinkedLiquidityZap,
+  deployLinkedPoolDeployer,
+  testBidAskPriceQ64,
+} from "./shared/testEnv.js";
 import { getPoolAddressFromCreateReceipt } from "./shared/getPoolAddressFromCreateReceipt.js";
 
 const NVDAX: Address = "0xc845b2894dBddd03858fd2D643B4eF725fE0849d";
@@ -72,10 +76,7 @@ describe("NVDAx / wNVDAx Ethereum fork E2E", { skip: !process.env.ETHEREUM_RPC_U
       WETH,
       factory.address,
     ]);
-    const zap = await viem.deployContract("MetricOmmPoolLiquidityZapHarness", [
-      factory.address,
-      WETH,
-    ]);
+    const zap = await deployLinkedLiquidityZap(viem, factory.address, WETH);
 
     const [token0, token1] =
       WNVDAX.toLowerCase() < USDC.toLowerCase() ? [WNVDAX, USDC] : [USDC, WNVDAX];
