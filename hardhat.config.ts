@@ -1,8 +1,13 @@
+import { existsSync } from "node:fs";
 import { configVariable, type HardhatUserConfig } from "hardhat/config";
 
 import hardhatViem from "@nomicfoundation/hardhat-viem";
 import hardhatNetworkHelpers from "@nomicfoundation/hardhat-network-helpers";
 import hardhatNodeTestRunner from "@nomicfoundation/hardhat-node-test-runner";
+
+if (existsSync(".env")) {
+  process.loadEnvFile?.(".env");
+}
 
 const config: HardhatUserConfig = {
   plugins: [hardhatViem, hardhatNetworkHelpers, hardhatNodeTestRunner],
@@ -40,6 +45,7 @@ const config: HardhatUserConfig = {
       "@metric/periphery/contracts/extensions/PriceVelocityGuardExtension.sol",
       "@metric/periphery/contracts/extensions/OracleValueStopLossExtension.sol",
       "@metric/periphery/test/mocks/MockWETH9.sol",
+      "@metric/periphery/test/mocks/MockERC4626.sol",
     ],
   },
   networks: {
@@ -47,19 +53,13 @@ const config: HardhatUserConfig = {
       type: "edr-simulated",
       allowUnlimitedContractSize: true,
     },
-    robinhoodFork: {
+    ethereumFork: {
       type: "edr-simulated",
-      chainId: 4663,
+      chainId: 1,
+      allowUnlimitedContractSize: true,
       forking: {
-        url: configVariable("ROBINHOOD_RPC_URL"),
-        blockNumber: 77372562,
+        url: configVariable("ETHEREUM_RPC_URL"),
       },
-    },
-  },
-  chainDescriptors: {
-    4663: {
-      name: "Robinhood",
-      hardforkHistory: { cancun: { blockNumber: 0 } },
     },
   },
   paths: {
