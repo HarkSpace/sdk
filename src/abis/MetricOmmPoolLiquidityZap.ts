@@ -353,6 +353,22 @@ export const MetricOmmPoolLiquidityZapAbi = [
   {
     inputs: [
       {
+        internalType: "bytes[]",
+        name: "results",
+        type: "bytes[]",
+      },
+      {
+        internalType: "enum ISequence.StepStatus[]",
+        name: "statuses",
+        type: "uint8[]",
+      },
+    ],
+    name: "SequenceFailed",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
         internalType: "int256",
         name: "binIdx",
         type: "int256",
@@ -396,6 +412,31 @@ export const MetricOmmPoolLiquidityZapAbi = [
     inputs: [],
     name: "ZeroWeight",
     type: "error",
+  },
+  {
+    anonymous: false,
+    inputs: [
+      {
+        indexed: true,
+        internalType: "address",
+        name: "caller",
+        type: "address",
+      },
+      {
+        indexed: false,
+        internalType: "uint256",
+        name: "index",
+        type: "uint256",
+      },
+      {
+        indexed: false,
+        internalType: "bytes4",
+        name: "reason",
+        type: "bytes4",
+      },
+    ],
+    name: "SequenceStepFailed",
+    type: "event",
   },
   {
     anonymous: false,
@@ -868,6 +909,47 @@ export const MetricOmmPoolLiquidityZapAbi = [
     ],
     name: "selfPermitIfNecessary",
     outputs: [],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        components: [
+          {
+            internalType: "bytes",
+            name: "data",
+            type: "bytes",
+          },
+          {
+            internalType: "enum ISequence.OnStepSuccess",
+            name: "onSuccess",
+            type: "uint8",
+          },
+          {
+            internalType: "enum ISequence.OnStepFailure",
+            name: "onFailure",
+            type: "uint8",
+          },
+        ],
+        internalType: "struct ISequence.SequenceCall[]",
+        name: "calls",
+        type: "tuple[]",
+      },
+    ],
+    name: "sequence",
+    outputs: [
+      {
+        internalType: "bytes[]",
+        name: "results",
+        type: "bytes[]",
+      },
+      {
+        internalType: "enum ISequence.StepStatus[]",
+        name: "statuses",
+        type: "uint8[]",
+      },
+    ],
     stateMutability: "payable",
     type: "function",
   },

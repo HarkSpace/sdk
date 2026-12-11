@@ -64,7 +64,7 @@ describe("v1 addresses", () => {
         factory: "0x2a53833cc95548cf52c7b159110e22D3a9018f32",
         poolDeployer: "0x2E0A99A2E352043d1CA489cF45bf7B511BCcC738",
         liquidityAdder: "0x768587F812460B85adD52Ec6974Ca942E1fEF945",
-        liquidityZap: "0x6979D042FC406c6a9dD609428c5F8e486ed5C70f",
+        liquidityZap: "0xAAA7a405C7b357970361995C1061634e4df8E569",
         dataProvider: "0x9831026ce8D3C797D629A34D3200195194861116",
         simpleRouter: "0xfbE0C77E5Ac02bAd241fd430307478Eb91A8A92B",
         externalSwapExecutor: "0xBD083a5F73E4762a3F08C101661fFD236dE31227",

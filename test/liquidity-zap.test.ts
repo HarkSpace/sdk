@@ -374,6 +374,71 @@ describe("composable zap settlement builders", () => {
       /token1\.token is required/,
     );
   });
+
+  it("allowFailure wraps direct zap in a single-step soft-failing sequence", () => {
+    const directParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
+    const data = sdk.prepareZapInCalldata({ params: directParams, allowFailure: true });
+    const outer = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
+    assert.equal(outer.functionName, "sequence");
+    const steps = outer.args[0];
+    assert.equal(steps.length, 1);
+    assert.equal(steps[0]!.data, sdk.encodeZapInCalldata(directParams));
+    assert.equal(steps[0]!.onSuccess, sdk.OnStepSuccess.STOP);
+    assert.equal(steps[0]!.onFailure, sdk.OnStepFailure.STOP);
+  });
+
+  it("allowFailure wraps native zap in a 2-step sequence with refundETH recovery on failure", () => {
+    const nativeParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
+    const data = sdk.prepareZapInCalldata({
+      params: nativeParams,
+      token0: { kind: "native" },
+      allowFailure: true,
+    });
+    const outer = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
+    assert.equal(outer.functionName, "sequence");
+    const steps = outer.args[0];
+    assert.equal(steps.length, 2);
+    assert.equal(steps[0]!.data, sdk.prepareZapInSupportingNativePaymentCalldata(nativeParams));
+    assert.equal(steps[0]!.onSuccess, sdk.OnStepSuccess.STOP);
+    assert.equal(steps[0]!.onFailure, sdk.OnStepFailure.CONTINUE);
+    assert.equal(steps[1]!.data, sdk.encodeRefundETHCalldata());
+    assert.equal(steps[1]!.onSuccess, sdk.OnStepSuccess.STOP);
+    assert.equal(steps[1]!.onFailure, sdk.OnStepFailure.REVERT);
+  });
+
+  it("allowFailure wraps ERC-4626 multicall in 1-step sequence without native leg and 2-step with nativeErc4626Asset", () => {
+    const nonNative = sdk.prepareZapInCalldata({
+      params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
+      liquidityZap: ZAP,
+      token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+      token1: { kind: "direct", token: USDC },
+      allowFailure: true,
+    });
+    const decodedNonNative = decodeFunctionData({
+      abi: MetricOmmPoolLiquidityZapAbi,
+      data: nonNative,
+    });
+    assert.equal(decodedNonNative.functionName, "sequence");
+    assert.equal(decodedNonNative.args[0].length, 1);
+    assert.equal(decodedNonNative.args[0][0]!.onFailure, sdk.OnStepFailure.STOP);
+
+    const withNativeVault = sdk.prepareZapInCalldata({
+      params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
+      liquidityZap: ZAP,
+      token0: { kind: "nativeErc4626Asset", vault: WETH_VAULT },
+      token1: { kind: "direct", token: USDC },
+      allowFailure: true,
+    });
+    const decodedNativeVault = decodeFunctionData({
+      abi: MetricOmmPoolLiquidityZapAbi,
+      data: withNativeVault,
+    });
+    assert.equal(decodedNativeVault.functionName, "sequence");
+    assert.equal(decodedNativeVault.args[0].length, 2);
+    assert.equal(decodedNativeVault.args[0][0]!.onFailure, sdk.OnStepFailure.CONTINUE);
+    assert.equal(decodedNativeVault.args[0][1]!.data, sdk.encodeRefundETHCalldata());
+    assert.equal(decodedNativeVault.args[0][1]!.onFailure, sdk.OnStepFailure.REVERT);
+  });
 });
 
 describe("resolveLiquidityZapAddress", () => {

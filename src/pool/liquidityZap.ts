@@ -26,6 +26,7 @@ import {
   encodeWrapERC4626Calldata,
   encodeWrapETHCalldata,
 } from "../peripheryPayments/index.js";
+import { encodeSequenceCalldata, OnStepFailure, OnStepSuccess } from "../router/sequence.js";
 import type { PoolLiquidityDelta } from "../types.js";
 import { prepareLiquidityCursorBounds } from "./cursorBounds.js";
 import {
@@ -181,6 +182,13 @@ export interface PrepareZapInOptions {
   chainId?: number;
   /** Optional wrapped native token address used to validate native + ERC-4626 combinations. */
   wrappedNative?: Address;
+  /**
+   * When true, wraps the zap call in `MetricOmmPoolLiquidityZap.sequence` so a zap revert
+   * soft-fails instead of reverting the outer transaction. When either leg uses native ETH,
+   * appends a `refundETH` recovery step on failure so `msg.value` is returned to `msg.sender`.
+   * Defaults to `false`.
+   */
+  allowFailure?: boolean;
 }
 
 export interface EstimateZapSwapParams {
@@ -587,6 +595,22 @@ function appendThisPayerZapLegCalls(
   );
 }
 
+function wrapZapAllowFailure(zapCalldata: Hex, hasNativeLeg: boolean): Hex {
+  if (hasNativeLeg) {
+    return encodeSequenceCalldata([
+      { data: zapCalldata, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
+      {
+        data: encodeRefundETHCalldata(),
+        onSuccess: OnStepSuccess.STOP,
+        onFailure: OnStepFailure.REVERT,
+      },
+    ]);
+  }
+  return encodeSequenceCalldata([
+    { data: zapCalldata, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.STOP },
+  ]);
+}
+
 /**
  * Composable zap-in calldata builder supporting `direct`, `native`, `erc4626Asset`, and
  * `nativeErc4626Asset` independently on `token0` and `token1`.
@@ -594,6 +618,9 @@ function appendThisPayerZapLegCalls(
  * When either leg uses ERC-4626 settlement, the call runs via `multicall` + `zapInThisPayer`
  * with `refundTo = liquidityZap` so leftover tokens/shares stay on the zap contract and are
  * swept or unwrapped to `refundRecipient`.
+ *
+ * When `allowFailure` is true, the outer calldata is wrapped in `sequence` so a failing zap
+ * rolls back cleanly without reverting the transaction (and refunds `msg.value` on native legs).
  */
 export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
   const {
@@ -604,8 +631,10 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     refundRecipient = params.refundTo ?? params.owner,
     chainId,
     wrappedNative,
+    allowFailure = false,
   } = options;
 
+  const hasNativeLeg = isNativeLeg(token0) || isNativeLeg(token1);
   if (isNativeLeg(token0) && isNativeLeg(token1)) {
     throw new Error("Cannot use native ETH settlement on both token0 and token1");
   }
@@ -619,10 +648,10 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
         "PAYER_BALANCE is only valid in ThisPayer (ERC-4626) mode; pass explicit amount0In/amount1In for direct or native-only zaps",
       );
     }
-    if (token0.kind === "native" || token1.kind === "native") {
-      return prepareZapInSupportingNativePaymentCalldata(params);
-    }
-    return encodeZapInCalldata(params);
+    const zapCalldata = hasNativeLeg
+      ? prepareZapInSupportingNativePaymentCalldata(params)
+      : encodeZapInCalldata(params);
+    return allowFailure ? wrapZapAllowFailure(zapCalldata, hasNativeLeg) : zapCalldata;
   }
 
   if (!liquidityZap) {
@@ -659,13 +688,14 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     cleanup,
   );
 
-  return encodeMulticallCalldata([
+  const zapCalldata = encodeMulticallCalldata([
     ...vaultPrefix,
     ...nativePrefix,
     ...directPrefix,
     encodeZapInThisPayerCalldata({ ...params, refundTo: liquidityZap }),
     ...cleanup,
   ]);
+  return allowFailure ? wrapZapAllowFailure(zapCalldata, hasNativeLeg) : zapCalldata;
 }
 
 // ============ On-Chain Address Resolution & Simulation ============

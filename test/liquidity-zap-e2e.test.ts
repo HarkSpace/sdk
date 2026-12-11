@@ -270,4 +270,112 @@ describe("MetricOmmPoolLiquidityZap E2E", () => {
     assert.equal(zapToken0, 0n);
     assert.equal(zapToken1, 0n);
   });
+
+  it("allowFailure wraps zap in sequence so a failing direct zap soft-fails without reverting", async () => {
+    const { viem } = await network.connect("hardhat");
+    const [deployer, lp] = await viem.getWalletClients();
+    const env = await deployMetricTestEnv(viem, deployer);
+    const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
+
+    const pool = await createPoolViaFactory(env, deployer);
+    await seedPoolLiquidity(env, deployer, pool, env.token0.address, env.token1.address, 0n, {
+      deltas: STOP_LOSS_LIQUIDITY_DELTAS,
+    });
+
+    const amount0In = parseUnits("100", 18);
+    await env.token0.write.mint([lp.account.address, amount0In]);
+    await env.token0.write.approve([zap.address, amount0In], { account: lp.account });
+
+    const deadline = await getDeadline(env.publicClient);
+    const failingParams = await sdk.buildZapInParams({
+      publicClient: env.publicClient,
+      pool,
+      owner: lp.account.address,
+      bins: [-2, -1, 0, 1, 2],
+      amount0In,
+      amount1In: 0n,
+      minAmount0Deposited: sdk.MAX_UINT128,
+      maxOracleDistanceChangePercent: 5,
+      maxDeviationE6: 10_000,
+      deadline,
+      salt: 4n,
+      factoryAddress: env.factory.address,
+      dataProviderAddress: env.dataProvider.address,
+    });
+
+    const data = sdk.prepareZapInCalldata({ params: failingParams, allowFailure: true });
+    const sim = await env.publicClient.call({
+      account: lp.account.address,
+      to: zap.address,
+      data,
+    });
+    assert.ok(sim.data);
+
+    const hash = await lp.sendTransaction({ to: zap.address, data });
+    const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+    assert.equal(receipt.status, "success");
+
+    const lpToken0After = await env.publicClient.readContract({
+      address: env.token0.address,
+      abi: ERC20_BALANCE_ABI,
+      functionName: "balanceOf",
+      args: [lp.account.address],
+    });
+    assert.equal(lpToken0After, amount0In);
+  });
+
+  it("allowFailure wraps native ETH zap in sequence and refunds msg.value on failure", async () => {
+    const { viem } = await network.connect("hardhat");
+    const [deployer, lp] = await viem.getWalletClients();
+    const env = await deployMetricTestEnv(viem, deployer);
+    const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
+
+    const wethOracle = await deployOracleForPair(viem, env.weth.address, env.token1.address);
+    const pool = await createPoolForPair(
+      env,
+      deployer,
+      env.weth.address,
+      env.token1.address,
+      wethOracle,
+      WETH_POOL_SALT,
+    );
+    await seedPoolLiquidity(env, deployer, pool, env.weth.address, env.token1.address, 0n);
+
+    const immutables = await sdk.getPoolImmutables(env.publicClient, env.factory.address, pool);
+    const wethIsToken0 = isAddressEqual(immutables.token0, env.weth.address);
+    const sentEth = parseEther("2");
+    const deadline = await getDeadline(env.publicClient);
+    const failingParams = await sdk.buildZapInParams({
+      publicClient: env.publicClient,
+      pool,
+      owner: lp.account.address,
+      bins: [-2, -1, 0, 1, 2],
+      amount0In: wethIsToken0 ? sentEth : 0n,
+      amount1In: wethIsToken0 ? 0n : sentEth,
+      minAmount0Deposited: sdk.MAX_UINT128,
+      maxOracleDistanceChangePercent: 5,
+      maxDeviationE6: 10_000,
+      deadline,
+      salt: 5n,
+      factoryAddress: env.factory.address,
+      dataProviderAddress: env.dataProvider.address,
+    });
+
+    const data = sdk.prepareZapInCalldata({
+      params: failingParams,
+      token0: wethIsToken0 ? { kind: "native" } : { kind: "direct" },
+      token1: wethIsToken0 ? { kind: "direct" } : { kind: "native" },
+      allowFailure: true,
+    });
+
+    const ethBefore = await env.publicClient.getBalance({ address: lp.account.address });
+    const hash = await lp.sendTransaction({ to: zap.address, data, value: sentEth });
+    const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+    assert.equal(receipt.status, "success");
+
+    const gasCost = receipt.gasUsed * receipt.effectiveGasPrice;
+    const ethAfter = await env.publicClient.getBalance({ address: lp.account.address });
+    assert.equal(ethBefore - ethAfter, gasCost);
+    assert.equal(await env.publicClient.getBalance({ address: zap.address }), 0n);
+  });
 });
