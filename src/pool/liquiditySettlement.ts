@@ -142,6 +142,14 @@ function appendThisPayerLegCalls(
     return;
   }
 
+  if (
+    (leg.kind === "native" || leg.kind === "nativeErc4626Asset") &&
+    leg.wethPullAmount !== undefined &&
+    leg.wethPullAmount < 0n
+  ) {
+    throw new Error(`${legLabel}.wethPullAmount must be non-negative`);
+  }
+
   if (leg.kind === "native") {
     nativePrefix.push(encodeWrapETHCalldata());
     if (leg.wethPullAmount !== undefined && leg.wethPullAmount > 0n) {

@@ -184,9 +184,8 @@ export interface PrepareZapInOptions {
   wrappedNative?: Address;
   /**
    * When true, wraps the zap call in `MetricOmmPoolLiquidityZap.sequence` so a zap revert
-   * soft-fails instead of reverting the outer transaction. When either leg uses native ETH,
-   * appends a `refundETH` recovery step on failure so `msg.value` is returned to `msg.sender`.
-   * Defaults to `false`.
+   * soft-fails instead of reverting the outer transaction. A `refundETH` recovery step runs on
+   * failure so any `msg.value` is returned to `msg.sender`. Defaults to `false`.
    */
   allowFailure?: boolean;
 }
@@ -545,6 +544,14 @@ function appendThisPayerZapLegCalls(
     return;
   }
 
+  if (
+    (leg.kind === "native" || leg.kind === "nativeErc4626Asset") &&
+    leg.wethPullAmount !== undefined &&
+    leg.wethPullAmount < 0n
+  ) {
+    throw new Error(`${legLabel}.wethPullAmount must be non-negative`);
+  }
+
   if (leg.kind === "native") {
     nativePrefix.push(encodeWrapETHCalldata());
     if (leg.wethPullAmount !== undefined && leg.wethPullAmount > 0n) {
@@ -595,19 +602,19 @@ function appendThisPayerZapLegCalls(
   );
 }
 
-function wrapZapAllowFailure(zapCalldata: Hex, hasNativeLeg: boolean): Hex {
-  if (hasNativeLeg) {
-    return encodeSequenceCalldata([
-      { data: zapCalldata, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
-      {
-        data: encodeRefundETHCalldata(),
-        onSuccess: OnStepSuccess.STOP,
-        onFailure: OnStepFailure.REVERT,
-      },
-    ]);
-  }
+/**
+ * Runs the zap as a soft-failing `sequence` step. On failure the `refundETH` step returns any
+ * `msg.value` to the sender. It is attached even without a declared native leg, since ETH sent
+ * with the call would otherwise stay on the zap; with no ETH held it is a no-op.
+ */
+function wrapZapAllowFailure(zapCalldata: Hex): Hex {
   return encodeSequenceCalldata([
-    { data: zapCalldata, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.STOP },
+    { data: zapCalldata, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
+    {
+      data: encodeRefundETHCalldata(),
+      onSuccess: OnStepSuccess.STOP,
+      onFailure: OnStepFailure.REVERT,
+    },
   ]);
 }
 
@@ -620,7 +627,7 @@ function wrapZapAllowFailure(zapCalldata: Hex, hasNativeLeg: boolean): Hex {
  * swept or unwrapped to `refundRecipient`.
  *
  * When `allowFailure` is true, the outer calldata is wrapped in `sequence` so a failing zap
- * rolls back cleanly without reverting the transaction (and refunds `msg.value` on native legs).
+ * rolls back cleanly without reverting the transaction and refunds any `msg.value`.
  */
 export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
   const {
@@ -651,7 +658,7 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     const zapCalldata = hasNativeLeg
       ? prepareZapInSupportingNativePaymentCalldata(params)
       : encodeZapInCalldata(params);
-    return allowFailure ? wrapZapAllowFailure(zapCalldata, hasNativeLeg) : zapCalldata;
+    return allowFailure ? wrapZapAllowFailure(zapCalldata) : zapCalldata;
   }
 
   if (!liquidityZap) {
@@ -695,7 +702,7 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     encodeZapInThisPayerCalldata({ ...params, refundTo: liquidityZap }),
     ...cleanup,
   ]);
-  return allowFailure ? wrapZapAllowFailure(zapCalldata, hasNativeLeg) : zapCalldata;
+  return allowFailure ? wrapZapAllowFailure(zapCalldata) : zapCalldata;
 }
 
 // ============ On-Chain Address Resolution & Simulation ============

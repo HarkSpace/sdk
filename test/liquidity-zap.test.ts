@@ -373,18 +373,36 @@ describe("composable zap settlement builders", () => {
         }),
       /token1\.token is required/,
     );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
+          liquidityZap: ZAP,
+          token0: {
+            kind: "nativeErc4626Asset",
+            vault: WETH_VAULT,
+            weth: WETH,
+            wethPullAmount: -1n,
+          },
+          token1: { kind: "direct", token: USDC },
+        }),
+      /token0\.wethPullAmount must be non-negative/,
+    );
   });
 
-  it("allowFailure wraps direct zap in a single-step soft-failing sequence", () => {
+  it("allowFailure wraps direct zap in a 2-step sequence that still refunds ETH on failure", () => {
     const directParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
     const data = sdk.prepareZapInCalldata({ params: directParams, allowFailure: true });
     const outer = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
     assert.equal(outer.functionName, "sequence");
     const steps = outer.args[0];
-    assert.equal(steps.length, 1);
+    assert.equal(steps.length, 2);
     assert.equal(steps[0]!.data, sdk.encodeZapInCalldata(directParams));
     assert.equal(steps[0]!.onSuccess, sdk.OnStepSuccess.STOP);
-    assert.equal(steps[0]!.onFailure, sdk.OnStepFailure.STOP);
+    assert.equal(steps[0]!.onFailure, sdk.OnStepFailure.CONTINUE);
+    assert.equal(steps[1]!.data, sdk.encodeRefundETHCalldata());
+    assert.equal(steps[1]!.onSuccess, sdk.OnStepSuccess.STOP);
+    assert.equal(steps[1]!.onFailure, sdk.OnStepFailure.REVERT);
   });
 
   it("allowFailure wraps native zap in a 2-step sequence with refundETH recovery on failure", () => {
@@ -406,7 +424,7 @@ describe("composable zap settlement builders", () => {
     assert.equal(steps[1]!.onFailure, sdk.OnStepFailure.REVERT);
   });
 
-  it("allowFailure wraps ERC-4626 multicall in 1-step sequence without native leg and 2-step with nativeErc4626Asset", () => {
+  it("allowFailure wraps ERC-4626 multicall in a 2-step sequence with or without a native leg", () => {
     const nonNative = sdk.prepareZapInCalldata({
       params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
       liquidityZap: ZAP,
@@ -419,8 +437,9 @@ describe("composable zap settlement builders", () => {
       data: nonNative,
     });
     assert.equal(decodedNonNative.functionName, "sequence");
-    assert.equal(decodedNonNative.args[0].length, 1);
-    assert.equal(decodedNonNative.args[0][0]!.onFailure, sdk.OnStepFailure.STOP);
+    assert.equal(decodedNonNative.args[0].length, 2);
+    assert.equal(decodedNonNative.args[0][0]!.onFailure, sdk.OnStepFailure.CONTINUE);
+    assert.equal(decodedNonNative.args[0][1]!.data, sdk.encodeRefundETHCalldata());
 
     const withNativeVault = sdk.prepareZapInCalldata({
       params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
