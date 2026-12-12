@@ -17,9 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ERC-4626 payment encoders & `PAYER_BALANCE`** — `encodePullCalldata`, `encodeWrapETHCalldata`, `encodeWrapERC4626Calldata`, `encodeUnwrapERC4626Calldata`, `encodeExact{Input,Output}{Single,}ThisPayerCalldata`, and `encodeAddLiquidity{ExactShares,Weighted}{Self,WithOwner}ThisPayerCalldata`, plus `PAYER_BALANCE` (`type(uint128).max`).
 - **Composable swap & liquidity-add settlement builders** — `prepareExact{Input,Output}{Single,}SwapCalldata` (with optional external-swap `fallback`) and `prepareAddLiquidity{ExactShares,Weighted}Calldata` supporting `"direct"`, `"native"`, `"erc4626Asset"`, and `"nativeErc4626Asset"` per side/leg (including `sharesPullAmount` and `(native, erc4626Asset)` via `wrapETH`).
 - **`MetricOmmPoolLiquidityZap` support** — `MetricOmmPoolLiquidityZapAbi`, `ChainAddresses.liquidityZap` (`0xAAA7a405C7b357970361995C1061634e4df8E569` on all 12 chains), `MAX_ZAP_WEIGHT_SUM`, `buildZapWeights`, `buildZapInParams`, `encodeZapInCalldata`, `encodeZapInThisPayerCalldata`, `encodeEstimateZapSwapCalldata`, `prepareZapInSupportingNativePaymentCalldata`, composable `prepareZapInCalldata` (supporting `"direct"`, `"native"`, `"erc4626Asset"`, and `"nativeErc4626Asset"` per leg), `resolveLiquidityZapAddress`, `estimateZapSwap`, and `simulateZapIn`.
-- **Zap `allowFailure`** — `prepareZapInCalldata({ allowFailure: true })` wraps the zap in `MetricOmmPoolLiquidityZap.sequence`, so a failing zap soft-fails instead of reverting the transaction. When a leg pays in native ETH, a `refundETH` recovery step returns `msg.value` to the sender.
-- **`ChainAddresses.extensions.binShareCapExtension`** — `0x84fb7d80bD71766033D7a3BE5bDA6795E12800E9` on all 12 chains.
+- **Zap `allowFailure`** — `prepareZapInCalldata({ allowFailure: true })` wraps the zap in `MetricOmmPoolLiquidityZap.sequence`, so a failing zap soft-fails instead of reverting the transaction. A `refundETH` recovery step then returns any `msg.value` to the sender.
+- **`ChainAddresses.extensions.binShareCapExtension`** — `0x84fb7d80bD71766033D7a3BE5bDA6795E12800E9` on all 12 chains, and `BinShareCapExtensionAbi` exported from the package root and `/abis`.
 - **Docs** — HOW_TO recipes for ERC-4626 swaps, ERC-4626 liquidity adds and zaps, generated from tested `examples/*.ts`.
+
+### Fixed (since `0.9.0-alpha.0`)
+
+- **Unspent ERC-4626 swap input** — exact-input swaps with `erc4626Asset` or `nativeErc4626Asset` input now return unused vault shares, as the underlying asset or ETH, to `refundRecipient`. A single-hop swap can stop early at `priceLimitX64` or when the pool runs out of liquidity; the alpha left the remaining shares on the router, where the next caller could take them. Exact-output swaps already did this.
+- **Zap `allowFailure` without a native leg** — the `refundETH` recovery step is now always attached. In the alpha, ETH sent with a zap that declared no native leg stayed on the zap when the zap failed.
+- **Fallback output minimum** — with `tradesVaultShares: true` and native output, `fallback.amountOutMinimum` now sets the `unwrapWETH9` minimum, as it already did without `tradesVaultShares`. The alpha used `output.amountOutMinimum` there instead.
+- **Fallback token resolution** — a `nativeErc4626Asset` output uses `output.asset` as the fallback's output token when neither `chainId` nor `wrappedNative` is given.
+- **Fallback native refund** — `externalSwap` no longer requests a native refund when `fallback.tokenIn` overrides the input to a token that is not wrapped native. The router rejects that combination, so the fallback always reverted.
+- **Validation** — a negative `wethPullAmount` now throws in the swap, liquidity-add and zap builders, as a negative `sharesPullAmount` already did.
+- **Package metadata** — `repository.url` points to `Metricxyz/sdk`, and the published package includes `CHANGELOG.md`.
 
 ## [0.8.0] - 2026-12-09
 
