@@ -20,7 +20,8 @@
     "dist",
     "src",
     "README.md",
-    "HOW_TO.md"
+    "HOW_TO.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc",
@@ -55,7 +56,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Metric-OMM/metric-sdk.git"
+    "url": "https://github.com/Metricxyz/sdk.git"
   },
   "metricPeripheryRef": "04138568c04e9b86e34da5432d3d4f8ceef425de",
   "dependencies": {

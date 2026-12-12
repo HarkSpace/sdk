@@ -13,6 +13,7 @@ export { DepositAllowlistExtensionAbi } from "./DepositAllowlistExtension.js";
 export { SwapAllowlistExtensionAbi } from "./SwapAllowlistExtension.js";
 export { OracleValueStopLossExtensionAbi } from "./OracleValueStopLossExtension.js";
 export { PriceVelocityGuardExtensionAbi } from "./PriceVelocityGuardExtension.js";
+export { BinShareCapExtensionAbi } from "./BinShareCapExtension.js";
 export { PriceProviderAbi } from "./PriceProvider.js";
 export { OracleProviderAbi } from "./OracleProvider.js";
 export { ImmutableAppPoolHelperAbi } from "./ImmutableAppPoolHelper.js";

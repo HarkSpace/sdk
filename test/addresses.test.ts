@@ -10,6 +10,8 @@ import {
   isChainDeployed,
   isChainSupported,
 } from "../src/addresses.js";
+import * as abis from "../src/abis/index.js";
+import * as sdk from "../src/index.js";
 
 describe("v1 addresses", () => {
   it("bundles the twelve deployed chains", () => {
@@ -164,5 +166,14 @@ describe("v1 addresses", () => {
 
   it("getAddressesOrThrow rejects unsupported chains", () => {
     assert.throws(() => getAddressesOrThrow(10), /Chain 10 has no v1 deployment in this SDK/);
+  });
+
+  it("exports the BinShareCapExtension ABI like the other bundled extensions", () => {
+    assert.equal(sdk.BinShareCapExtensionAbi, abis.BinShareCapExtensionAbi);
+    const functions = abis.BinShareCapExtensionAbi.filter((item) => item.type === "function").map(
+      (item) => item.name,
+    );
+    assert.ok(functions.includes("defaultMaxBinShares"));
+    assert.ok(functions.includes("beforeAddLiquidity"));
   });
 });

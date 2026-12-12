@@ -44,6 +44,7 @@ const config: HardhatUserConfig = {
       "@metric/periphery/contracts/extensions/SwapAllowlistExtension.sol",
       "@metric/periphery/contracts/extensions/PriceVelocityGuardExtension.sol",
       "@metric/periphery/contracts/extensions/OracleValueStopLossExtension.sol",
+      "@metric/periphery/contracts/extensions/BinShareCapExtension.sol",
       "@metric/periphery/test/mocks/MockWETH9.sol",
       "@metric/periphery/test/mocks/MockERC4626.sol",
     ],

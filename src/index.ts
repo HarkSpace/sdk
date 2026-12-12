@@ -65,6 +65,7 @@ export {
   SwapAllowlistExtensionAbi,
   PriceVelocityGuardExtensionAbi,
   OracleValueStopLossExtensionAbi,
+  BinShareCapExtensionAbi,
   OracleProviderAbi,
   ImmutableAppPoolHelperAbi,
 } from "./abis/index.js";

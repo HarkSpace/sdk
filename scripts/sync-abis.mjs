@@ -154,6 +154,19 @@ const contracts = [
     artifactPath: path.join(
       "artifacts",
       "@metric",
+      "periphery",
+      "contracts",
+      "extensions",
+      "BinShareCapExtension.sol",
+      "BinShareCapExtension.json",
+    ),
+    outputPath: path.join("src", "abis", "BinShareCapExtension.ts"),
+    exportName: "BinShareCapExtensionAbi",
+  },
+  {
+    artifactPath: path.join(
+      "artifacts",
+      "@metric",
       "core",
       "contracts",
       "interfaces",
