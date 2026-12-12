@@ -22,7 +22,9 @@ its wrapped token, `addresses.wrappedNative` (WAVAX, WBNB, … on other chains).
 ## Swaps
 
 Send swaps to `addresses.simpleRouter` and approve an ERC-20 `tokenIn` on it first
-([single-pool example](./README.md#quick-start)). Builders quote the pool live and turn
+([single-pool example](./README.md#quick-start)). Send plain (non-native) swaps with `value: 0`:
+the router does not refund ETH attached to them. To pay in ETH, use the native-payment helpers
+below. Builders quote the pool live and turn
 `slippagePercent` into `amountOutMinimum`; `quoterAddress` defaults to the bundled quoter for
 `publicClient`'s chain. For exact output, use `buildExactOutput*Params` with
 `encodeExactOutput*Calldata`, which set `amountInMaximum` instead.
@@ -165,7 +167,10 @@ to `refundRecipient` as the underlying asset or ETH. This covers exact-output sw
 exact-input swaps that stop early at `priceLimitX64` or when the pool runs out of liquidity.
 `refundRecipient` defaults to `params.recipient`, because the calldata does not know who will send
 it. **When the payer and `params.recipient` differ, set `refundRecipient` to the payer**, or the
-unspent input goes to the recipient. To spend both underlying assets and already-held
+unspent input goes to the recipient. With `nativeErc4626Asset` input and a `fallback` whose
+`tokenIn` is set explicitly to WETH, pass `chainId` or `wrappedNative` (or `input.asset`) so the
+builder can recognise WETH; otherwise unspent fallback input comes back as WETH instead of ETH. To
+spend both underlying assets and already-held
 vault shares in one swap, pass optional `sharesPullAmount` on the `erc4626Asset` or
 `nativeErc4626Asset` input.
 
@@ -596,23 +601,28 @@ const hash = await walletClient.sendTransaction({
 `prepareZapInCalldata({ ..., allowFailure: true })` runs the zap inside the zap contract's
 `sequence`, so a zap that cannot deposit (a moved price, a deviation bound) does not revert the
 transaction; the caller's tokens stay with the caller. A `refundETH` step runs after the zap whether
-it succeeded or failed, so ETH attached to the call always comes back to `msg.sender`.
+it succeeded or failed, so unspent ETH always comes back to `msg.sender`.
 
 > **Set the gas limit yourself.** Do not let the wallet or `eth_estimateGas` estimate the
 > `allowFailure: true` calldata. Estimation searches for the lowest gas at which the transaction
 > succeeds, and a soft-failing zap "succeeds" even when it runs out of gas and deposits nothing.
 > Estimate the same zap built with `allowFailure: false` (which reverts instead of soft-failing),
-> add a buffer, and pass that limit as `gas` when you send the `allowFailure: true` calldata.
+> add a buffer, and pass that limit as `gas` when you send the `allowFailure: true` calldata. For a
+> zap with a native leg, estimate with the same `value` you will send: without it the strict zap
+> reverts or takes a different path, and the estimate does not match the real call.
 
 ```typescript
+// `value` is the ETH for a native leg, or 0n; use the same value for both calls.
 const strictGas = await publicClient.estimateGas({
   account: walletClient.account.address,
   to: liquidityZap,
   data: prepareZapInCalldata({ ...options, allowFailure: false }),
+  value,
 });
 const hash = await walletClient.sendTransaction({
   to: liquidityZap,
   data: prepareZapInCalldata({ ...options, allowFailure: true }),
+  value,
   gas: (strictGas * 5n) / 4n,
 });
 ```

@@ -189,8 +189,8 @@ export interface PrepareZapInOptions {
    *
    * **Pass the gas limit explicitly.** `eth_estimateGas` on this calldata can settle on a limit at
    * which the zap runs out of gas and soft-fails, so the transaction succeeds with nothing
-   * deposited. Estimate the same options with `allowFailure: false`, add a buffer (for example
-   * 25%), and send the `allowFailure: true` calldata with that `gas`.
+   * deposited. Estimate the same options with `allowFailure: false` and the same `value` you will
+   * send, add a buffer (for example 25%), and send the `allowFailure: true` calldata with that `gas`.
    */
   allowFailure?: boolean;
 }

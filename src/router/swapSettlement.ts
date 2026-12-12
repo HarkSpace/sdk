@@ -37,7 +37,9 @@ import { assertWrappedNativeToken } from "./wrappedNative.js";
 
 /**
  * How the caller supplies the swap input relative to the pool's `tokenIn`:
- * - `direct`: pool's `tokenIn` as-is (plain ERC-20 or already-held ERC-4626 vault shares).
+ * - `direct`: pool's `tokenIn` as-is (plain ERC-20 or already-held ERC-4626 vault shares). With
+ *   `direct` input and `direct` output the builder returns the plain swap call, which does not
+ *   refund ETH: send it with `value: 0`.
  * - `native`: native ETH sent via `msg.value` (wrapped to WETH by the router; unused ETH refunded).
  * - `erc4626Asset`: ERC-4626 underlying `asset` pulled from caller and wrapped into `tokenIn` vault shares.
  * - `nativeErc4626Asset`: native ETH (plus optional WETH pull) wrapped into a WETH-backed ERC-4626 vault.
@@ -101,7 +103,12 @@ export type SwapOutputSettlement =
 
 /** External-swap fallback configuration for settlement-aware swap builders. */
 export interface SwapSettlementFallback extends ExternalSwapFallback {
-  /** Override `tokenIn` for the external aggregator (defaults to user-facing underlying token when `tradesVaultShares` is false). */
+  /**
+   * Override `tokenIn` for the external aggregator (defaults to user-facing underlying token when `tradesVaultShares` is false).
+   * With `nativeErc4626Asset` input, an explicit WETH `tokenIn` gets unspent input back as ETH only
+   * when WETH can be resolved from `chainId`, `wrappedNative` or `input.asset`; otherwise it comes
+   * back as WETH. Pass `chainId` or `wrappedNative` to get ETH.
+   */
   tokenIn?: Address;
   /** Override `tokenOut` for the external aggregator (defaults to user-facing underlying token when `tradesVaultShares` is false). */
   tokenOut?: Address;

@@ -35,6 +35,8 @@ export { ceilDiv, toSlippageBps } from "./slippage.js";
 /**
  * Encode `exactInputSingle` calldata for `addresses.simpleRouter`.
  * Approve `tokenIn` on the router before sending (unless using native ETH prepare helpers).
+ * Send with `value: 0`: the router does not refund ETH attached to this call. To pay in ETH, use
+ * the native-payment helpers.
  */
 export function encodeExactInputSingleCalldata(params: ExactInputSingleParams): Hex {
   return encodeFunctionData({
@@ -47,7 +49,11 @@ export function encodeExactInputSingleCalldata(params: ExactInputSingleParams): 
 /** Alias for {@link encodeExactInputSingleCalldata}. */
 export const prepareExactInputSingleCalldata = encodeExactInputSingleCalldata;
 
-/** Encode `exactOutputSingle` calldata for `addresses.simpleRouter`. */
+/**
+ * Encode `exactOutputSingle` calldata for `addresses.simpleRouter`.
+ * Send with `value: 0`: the router does not refund ETH attached to this call. To pay in ETH, use
+ * the native-payment helpers.
+ */
 export function encodeExactOutputSingleCalldata(params: ExactOutputSingleParams): Hex {
   return encodeFunctionData({
     abi: SIMPLE_ROUTER_ABI,
@@ -59,7 +65,11 @@ export function encodeExactOutputSingleCalldata(params: ExactOutputSingleParams)
 /** Alias for {@link encodeExactOutputSingleCalldata}. */
 export const prepareExactOutputSingleCalldata = encodeExactOutputSingleCalldata;
 
-/** Encode `exactInput` multihop calldata. */
+/**
+ * Encode `exactInput` multihop calldata.
+ * Send with `value: 0`: the router does not refund ETH attached to this call. To pay in ETH, use
+ * the native-payment helpers.
+ */
 export function encodeExactInputCalldata(params: ExactInputParams): Hex {
   return encodeFunctionData({
     abi: SIMPLE_ROUTER_ABI,
@@ -71,7 +81,11 @@ export function encodeExactInputCalldata(params: ExactInputParams): Hex {
 /** Alias for {@link encodeExactInputCalldata}. */
 export const prepareExactInputCalldata = encodeExactInputCalldata;
 
-/** Encode `exactOutput` multihop calldata. */
+/**
+ * Encode `exactOutput` multihop calldata.
+ * Send with `value: 0`: the router does not refund ETH attached to this call. To pay in ETH, use
+ * the native-payment helpers.
+ */
 export function encodeExactOutputCalldata(params: ExactOutputParams): Hex {
   return encodeFunctionData({
     abi: SIMPLE_ROUTER_ABI,
