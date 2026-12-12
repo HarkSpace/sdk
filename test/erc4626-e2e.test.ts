@@ -316,4 +316,112 @@ describe("ERC-4626 E2E (NVDAx / wNVDAx style non-1:1 vault)", () => {
     assert.equal(await balanceOf(env, asset.address, zap.address), 0n);
     assert.equal(await balanceOf(env, env.token1.address, zap.address), 0n);
   });
+
+  it("returns unspent wrapped input when a single-hop exact-in swap fills partially", async () => {
+    const { viem } = await network.connect("hardhat");
+    const { env, user, asset, vault, pool, vaultIsToken0 } = await deployVaultEnv(viem);
+    const deadline = await getDeadline(env);
+
+    // Far more than the pool's liquidity, so the swap stops when the liquidity runs out.
+    const assetIn = parseUnits("1000000", 18);
+    await asset.write.mint([user.account.address, assetIn]);
+    await asset.write.approve([env.simpleRouter.address, assetIn], { account: user.account });
+
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params: {
+        pool,
+        tokenIn: vault.address,
+        tokenOut: env.token1.address,
+        zeroForOne: vaultIsToken0,
+        amountIn: 0n,
+        amountOutMinimum: 1n,
+        recipient: user.account.address,
+        deadline,
+        priceLimitX64: vaultIsToken0 ? 0n : sdk.MAX_UINT128,
+      },
+      simpleRouter: env.simpleRouter.address,
+      input: { kind: "erc4626Asset", asset: asset.address, amount: assetIn },
+    });
+
+    const usdcBefore = await balanceOf(env, env.token1.address, user.account.address);
+    const hash = await user.sendTransaction({ to: env.simpleRouter.address, data });
+    await env.publicClient.waitForTransactionReceipt({ hash });
+
+    assert.ok((await balanceOf(env, env.token1.address, user.account.address)) > usdcBefore);
+    const assetReturned = await balanceOf(env, asset.address, user.account.address);
+    assert.ok(assetReturned > 0n, "partial fill should return unspent underlying");
+    assert.ok(assetReturned < assetIn);
+    assert.equal(await balanceOf(env, vault.address, env.simpleRouter.address), 0n);
+    assert.equal(await balanceOf(env, asset.address, env.simpleRouter.address), 0n);
+  });
+
+  it("returns unspent ETH when a nativeErc4626Asset exact-in swap fills partially", async () => {
+    const { viem } = await network.connect("hardhat");
+    const [deployer, user] = await viem.getWalletClients();
+    const env = await deployMetricTestEnv(viem, deployer);
+
+    const wethVault = await viem.deployContract("MockERC4626", [env.weth.address]);
+    const seed = parseUnits("1000", 18);
+    await env.weth.write.deposit({ value: seed });
+    await env.weth.write.approve([wethVault.address, seed]);
+    await wethVault.write.deposit([seed, deployer.account.address]);
+
+    const oracle = await deployOracleForPair(viem, wethVault.address, env.token1.address);
+    const pool = await createPoolForPair(
+      env,
+      deployer,
+      wethVault.address,
+      env.token1.address,
+      oracle,
+      VAULT_POOL_SALT,
+    );
+    await wethVault.write.approve([env.liquidityAdder.address, seed]);
+    await seedPoolLiquidity(env, deployer, pool, wethVault.address, env.token1.address, 0n, {
+      deltas: STOP_LOSS_LIQUIDITY_DELTAS,
+      extraTokens: [
+        {
+          address: wethVault.address,
+          decimals: 18,
+          write: { mint: async () => {}, approve: wethVault.write.approve },
+        },
+      ],
+    });
+    const immutables = await sdk.getPoolImmutables(env.publicClient, env.factory.address, pool);
+    const vaultIsToken0 = isAddressEqual(immutables.token0, wethVault.address);
+
+    const ethIn = parseUnits("5000", 18);
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params: {
+        pool,
+        tokenIn: wethVault.address,
+        tokenOut: env.token1.address,
+        zeroForOne: vaultIsToken0,
+        amountIn: 0n,
+        amountOutMinimum: 1n,
+        recipient: user.account.address,
+        deadline: await getDeadline(env),
+        priceLimitX64: vaultIsToken0 ? 0n : sdk.MAX_UINT128,
+      },
+      simpleRouter: env.simpleRouter.address,
+      input: { kind: "nativeErc4626Asset" },
+      wrappedNative: env.weth.address,
+    });
+
+    const ethBefore = await env.publicClient.getBalance({ address: user.account.address });
+    const hash = await user.sendTransaction({
+      to: env.simpleRouter.address,
+      data,
+      value: ethIn,
+    });
+    const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+    const gas = receipt.gasUsed * receipt.effectiveGasPrice;
+    const ethSpent =
+      ethBefore - (await env.publicClient.getBalance({ address: user.account.address })) - gas;
+
+    assert.ok(ethSpent > 0n);
+    assert.ok(ethSpent < ethIn, "partial fill should refund unspent ETH");
+    assert.equal(await balanceOf(env, wethVault.address, env.simpleRouter.address), 0n);
+    assert.equal(await balanceOf(env, env.weth.address, env.simpleRouter.address), 0n);
+    assert.equal(await env.publicClient.getBalance({ address: env.simpleRouter.address }), 0n);
+  });
 });

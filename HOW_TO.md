@@ -160,8 +160,10 @@ const hash = await walletClient.sendTransaction({
 ```
 <!-- /snippet -->
 
-For exact-output swaps with `erc4626Asset` input, unused vault shares are automatically unwrapped to
-`refundRecipient` (defaults to `params.recipient`). To spend both underlying assets and already-held
+With `erc4626Asset` or `nativeErc4626Asset` input, unused vault shares are automatically unwrapped
+to `refundRecipient` (defaults to `params.recipient`) as the underlying asset or ETH. This covers
+exact-output swaps and single-hop exact-input swaps that stop early at `priceLimitX64` or when the
+pool runs out of liquidity. To spend both underlying assets and already-held
 vault shares in one swap, pass optional `sharesPullAmount` on the `erc4626Asset` or
 `nativeErc4626Asset` input.
 
