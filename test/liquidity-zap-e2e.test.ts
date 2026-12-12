@@ -368,6 +368,96 @@ describe("MetricOmmPoolLiquidityZap E2E", () => {
     assert.equal(await env.publicClient.getBalance({ address: zap.address }), 0n);
   });
 
+  async function deployDirectZapEnv(viem: any, salt: bigint) {
+    const [deployer, lp] = await viem.getWalletClients();
+    const env = await deployMetricTestEnv(viem, deployer);
+    const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
+    const pool = await createPoolViaFactory(env, deployer);
+    await seedPoolLiquidity(env, deployer, pool, env.token0.address, env.token1.address, 0n, {
+      deltas: STOP_LOSS_LIQUIDITY_DELTAS,
+    });
+
+    const amount0In = parseUnits("100", 18);
+    await env.token0.write.mint([lp.account.address, amount0In]);
+    await env.token0.write.approve([zap.address, amount0In], { account: lp.account });
+    const params = await sdk.buildZapInParams({
+      publicClient: env.publicClient,
+      pool,
+      owner: lp.account.address,
+      bins: [-2, -1, 0, 1, 2],
+      weights: [1, 2, 3, 2, 1],
+      amount0In,
+      amount1In: 0n,
+      maxOracleDistanceChangePercent: 5,
+      maxDeviationE6: 10_000,
+      deadline: await getDeadline(env.publicClient),
+      salt,
+      factoryAddress: env.factory.address,
+      dataProviderAddress: env.dataProvider.address,
+    });
+    const positionShares = async () =>
+      (
+        await sdk.getPositionSharesForBins(
+          env.publicClient,
+          env.dataProvider.address,
+          pool,
+          lp.account.address,
+          salt,
+          [-2, -1, 0, 1, 2],
+        )
+      ).map((bin) => bin.shares);
+    return { env, lp, zap, params, positionShares };
+  }
+
+  it("a succeeding allowFailure zap deposits when sent with a gas limit from the strict calldata", async () => {
+    const { viem } = await network.connect("hardhat");
+    const { env, lp, zap, params, positionShares } = await deployDirectZapEnv(viem, 6n);
+
+    // Estimating the soft-failing calldata can settle on a limit where the zap runs out of gas
+    // and soft-fails, so estimate the strict calldata and pass the gas explicitly.
+    const strictGas = await env.publicClient.estimateGas({
+      account: lp.account.address,
+      to: zap.address,
+      data: sdk.prepareZapInCalldata({ params, allowFailure: false }),
+    });
+    const data = sdk.prepareZapInCalldata({ params, allowFailure: true });
+    const hash = await lp.sendTransaction({ to: zap.address, data, gas: (strictGas * 5n) / 4n });
+    const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+    assert.equal(receipt.status, "success");
+    assert.ok((await positionShares()).every((shares) => shares > 0n));
+  });
+
+  it("a succeeding allowFailure zap returns ETH sent with it when no leg is native", async () => {
+    const { viem } = await network.connect("hardhat");
+    const { env, lp, zap, params, positionShares } = await deployDirectZapEnv(viem, 7n);
+
+    const strictGas = await env.publicClient.estimateGas({
+      account: lp.account.address,
+      to: zap.address,
+      data: sdk.prepareZapInCalldata({ params, allowFailure: false }),
+    });
+    const data = sdk.prepareZapInCalldata({ params, allowFailure: true });
+    const ethBefore = await env.publicClient.getBalance({ address: lp.account.address });
+    const hash = await lp.sendTransaction({
+      to: zap.address,
+      data,
+      value: parseEther("1"),
+      gas: (strictGas * 5n) / 4n,
+    });
+    const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+    assert.equal(receipt.status, "success");
+    assert.ok((await positionShares()).every((shares) => shares > 0n));
+
+    const gas = receipt.gasUsed * receipt.effectiveGasPrice;
+    const ethAfter = await env.publicClient.getBalance({ address: lp.account.address });
+    assert.equal(
+      ethBefore - ethAfter,
+      gas,
+      "unspent msg.value must come back after a successful zap",
+    );
+    assert.equal(await env.publicClient.getBalance({ address: zap.address }), 0n);
+  });
+
   it("allowFailure wraps native ETH zap in sequence and refunds msg.value on failure", async () => {
     const { viem } = await network.connect("hardhat");
     const [deployer, lp] = await viem.getWalletClients();

@@ -260,6 +260,82 @@ describe("ERC-4626 E2E (NVDAx / wNVDAx style non-1:1 vault)", () => {
     assert.equal(await balanceOf(env, env.token1.address, zap.address), 0n);
   });
 
+  it("vault zaps return ETH sent with them when no leg is native, with and without allowFailure", async () => {
+    const { viem } = await network.connect("hardhat");
+    const { env, user, zap, asset, vault, pool, vaultIsToken0 } = await deployVaultEnv(viem);
+
+    for (const [allowFailure, salt] of [
+      [false, 12n],
+      [true, 13n],
+    ] as const) {
+      const assetIn = parseUnits("100", 18);
+      await asset.write.mint([user.account.address, assetIn]);
+      await asset.write.approve([zap.address, assetIn], { account: user.account });
+
+      const zapParams = await sdk.buildZapInParams({
+        publicClient: env.publicClient,
+        pool,
+        owner: user.account.address,
+        bins: [-2, -1, 0, 1, 2],
+        weights: [1, 2, 3, 2, 1],
+        amount0In: vaultIsToken0 ? sdk.PAYER_BALANCE : 0n,
+        amount1In: vaultIsToken0 ? 0n : sdk.PAYER_BALANCE,
+        maxOracleDistanceChangePercent: 5,
+        maxDeviationE6: 10_000,
+        deadline: await getDeadline(env),
+        salt,
+        factoryAddress: env.factory.address,
+        dataProviderAddress: env.dataProvider.address,
+      });
+      const vaultLeg: sdk.LiquidityLegSettlement = {
+        kind: "erc4626Asset",
+        vault: vault.address,
+        asset: asset.address,
+        amount: assetIn,
+      };
+      const usdcLeg: sdk.LiquidityLegSettlement = { kind: "direct", token: env.token1.address };
+      const options = {
+        params: zapParams,
+        liquidityZap: zap.address,
+        refundRecipient: user.account.address,
+        token0: vaultIsToken0 ? vaultLeg : usdcLeg,
+        token1: vaultIsToken0 ? usdcLeg : vaultLeg,
+      };
+
+      const strictGas = await env.publicClient.estimateGas({
+        account: user.account.address,
+        to: zap.address,
+        data: sdk.prepareZapInCalldata({ ...options, allowFailure: false }),
+      });
+      const ethBefore = await env.publicClient.getBalance({ address: user.account.address });
+      const hash = await user.sendTransaction({
+        to: zap.address,
+        data: sdk.prepareZapInCalldata({ ...options, allowFailure }),
+        value: parseUnits("1", 18),
+        gas: (strictGas * 5n) / 4n,
+      });
+      const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+      assert.equal(receipt.status, "success");
+
+      const shares = await sdk.getPositionSharesForBins(
+        env.publicClient,
+        env.dataProvider.address,
+        pool,
+        user.account.address,
+        salt,
+        [-2, -1, 0, 1, 2],
+      );
+      assert.ok(
+        shares.every((s) => s.shares > 0n),
+        `allowFailure=${allowFailure}`,
+      );
+      const gas = receipt.gasUsed * receipt.effectiveGasPrice;
+      const ethAfter = await env.publicClient.getBalance({ address: user.account.address });
+      assert.equal(ethBefore - ethAfter, gas, `ETH must come back (allowFailure=${allowFailure})`);
+      assert.equal(await env.publicClient.getBalance({ address: zap.address }), 0n);
+    }
+  });
+
   it("zaps single-sided USDC into a (wNVDAx, USDC) pool and unwraps any vault refund to NVDAx", async () => {
     const { viem } = await network.connect("hardhat");
     const { env, user, zap, asset, vault, pool, vaultIsToken0 } = await deployVaultEnv(viem);
@@ -344,8 +420,20 @@ describe("ERC-4626 E2E (NVDAx / wNVDAx style non-1:1 vault)", () => {
     });
 
     const usdcBefore = await balanceOf(env, env.token1.address, user.account.address);
-    const hash = await user.sendTransaction({ to: env.simpleRouter.address, data });
-    await env.publicClient.waitForTransactionReceipt({ hash });
+    const ethBefore = await env.publicClient.getBalance({ address: user.account.address });
+    // ETH attached by mistake must come back too.
+    const hash = await user.sendTransaction({
+      to: env.simpleRouter.address,
+      data,
+      value: parseUnits("1", 18),
+    });
+    const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+    const gas = receipt.gasUsed * receipt.effectiveGasPrice;
+    assert.equal(
+      ethBefore - (await env.publicClient.getBalance({ address: user.account.address })),
+      gas,
+    );
+    assert.equal(await env.publicClient.getBalance({ address: env.simpleRouter.address }), 0n);
 
     assert.ok((await balanceOf(env, env.token1.address, user.account.address)) > usdcBefore);
     const assetReturned = await balanceOf(env, asset.address, user.account.address);
@@ -423,5 +511,88 @@ describe("ERC-4626 E2E (NVDAx / wNVDAx style non-1:1 vault)", () => {
     assert.equal(await balanceOf(env, wethVault.address, env.simpleRouter.address), 0n);
     assert.equal(await balanceOf(env, env.weth.address, env.simpleRouter.address), 0n);
     assert.equal(await env.publicClient.getBalance({ address: env.simpleRouter.address }), 0n);
+  });
+
+  it("keeps unspent input away from the output recipient when the output vault wraps the input vault", async () => {
+    const { viem } = await network.connect("hardhat");
+    const [deployer, payer, recipient] = await viem.getWalletClients();
+    const env = await deployMetricTestEnv(viem, deployer);
+
+    // Nested vaults: the output vault's underlying is the input vault's share token.
+    const asset = await viem.deployContract("MockERC20", ["Asset", "AST", 18]);
+    const innerVault = await viem.deployContract("MockERC4626", [asset.address]);
+    const outerVault = await viem.deployContract("MockERC4626", [innerVault.address]);
+    const seed = parseUnits("1000000", 18);
+    await asset.write.mint([deployer.account.address, seed]);
+    await asset.write.approve([innerVault.address, seed]);
+    await innerVault.write.deposit([seed, deployer.account.address]);
+    await innerVault.write.approve([outerVault.address, seed / 2n]);
+    await outerVault.write.deposit([seed / 2n, deployer.account.address]);
+
+    const oracle = await deployOracleForPair(viem, innerVault.address, outerVault.address);
+    const pool = await createPoolForPair(
+      env,
+      deployer,
+      innerVault.address,
+      outerVault.address,
+      oracle,
+      VAULT_POOL_SALT,
+    );
+    await innerVault.write.approve([env.liquidityAdder.address, seed]);
+    await outerVault.write.approve([env.liquidityAdder.address, seed]);
+    const noMint = async () => {};
+    await seedPoolLiquidity(env, deployer, pool, innerVault.address, outerVault.address, 0n, {
+      deltas: STOP_LOSS_LIQUIDITY_DELTAS,
+      extraTokens: [
+        {
+          address: innerVault.address,
+          decimals: 18,
+          write: { mint: noMint, approve: innerVault.write.approve },
+        },
+        {
+          address: outerVault.address,
+          decimals: 18,
+          write: { mint: noMint, approve: outerVault.write.approve },
+        },
+      ],
+    });
+    const immutables = await sdk.getPoolImmutables(env.publicClient, env.factory.address, pool);
+    const innerIsToken0 = isAddressEqual(immutables.token0, innerVault.address);
+
+    // Far more than the pool's liquidity, so the swap fills partially and input is left over.
+    const assetIn = parseUnits("100000", 18);
+    await asset.write.mint([payer.account.address, assetIn]);
+    await asset.write.approve([env.simpleRouter.address, assetIn], { account: payer.account });
+
+    const data = sdk.prepareExactInputSingleSwapCalldata({
+      params: {
+        pool,
+        tokenIn: innerVault.address,
+        tokenOut: outerVault.address,
+        zeroForOne: innerIsToken0,
+        amountIn: 0n,
+        amountOutMinimum: 1n,
+        recipient: recipient.account.address,
+        deadline: await getDeadline(env),
+        priceLimitX64: innerIsToken0 ? 0n : sdk.MAX_UINT128,
+      },
+      simpleRouter: env.simpleRouter.address,
+      refundRecipient: payer.account.address,
+      input: { kind: "erc4626Asset", asset: asset.address, amount: assetIn },
+      output: { kind: "erc4626Asset", asset: innerVault.address, amountOutMinimum: 1n },
+    });
+    const hash = await payer.sendTransaction({ to: env.simpleRouter.address, data });
+    await env.publicClient.waitForTransactionReceipt({ hash });
+
+    const received = await balanceOf(env, innerVault.address, recipient.account.address);
+    const refunded = await balanceOf(env, asset.address, payer.account.address);
+    assert.ok(received > 0n, "recipient gets the redeemed output");
+    assert.ok(refunded > 0n, "payer gets the unspent input back");
+    // The output is redeemed output-vault shares only, so it is worth far less than the input.
+    assert.ok(received < assetIn / 2n, "unspent input must not be swept to the recipient");
+    assert.equal(await balanceOf(env, asset.address, recipient.account.address), 0n);
+    for (const token of [asset.address, innerVault.address, outerVault.address]) {
+      assert.equal(await balanceOf(env, token, env.simpleRouter.address), 0n);
+    }
   });
 });

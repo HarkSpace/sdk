@@ -184,8 +184,13 @@ export interface PrepareZapInOptions {
   wrappedNative?: Address;
   /**
    * When true, wraps the zap call in `MetricOmmPoolLiquidityZap.sequence` so a zap revert
-   * soft-fails instead of reverting the outer transaction. A `refundETH` recovery step runs on
-   * failure so any `msg.value` is returned to `msg.sender`. Defaults to `false`.
+   * soft-fails instead of reverting the outer transaction. A `refundETH` step then runs whether
+   * the zap succeeded or failed, so unspent `msg.value` is returned to `msg.sender`. Defaults to `false`.
+   *
+   * **Pass the gas limit explicitly.** `eth_estimateGas` on this calldata can settle on a limit at
+   * which the zap runs out of gas and soft-fails, so the transaction succeeds with nothing
+   * deposited. Estimate the same options with `allowFailure: false`, add a buffer (for example
+   * 25%), and send the `allowFailure: true` calldata with that `gas`.
    */
   allowFailure?: boolean;
 }
@@ -603,13 +608,14 @@ function appendThisPayerZapLegCalls(
 }
 
 /**
- * Runs the zap as a soft-failing `sequence` step. On failure the `refundETH` step returns any
- * `msg.value` to the sender. It is attached even without a declared native leg, since ETH sent
- * with the call would otherwise stay on the zap; with no ETH held it is a no-op.
+ * Runs the zap as a soft-failing `sequence` step followed by `refundETH`, which runs whether the
+ * zap succeeds or fails. Inside `sequence` the zap does not reject unused `msg.value`, so ETH sent
+ * with a zap that does not spend it would otherwise stay on the zap for the next caller. With no
+ * ETH held the step is a no-op.
  */
 function wrapZapAllowFailure(zapCalldata: Hex): Hex {
   return encodeSequenceCalldata([
-    { data: zapCalldata, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
+    { data: zapCalldata, onSuccess: OnStepSuccess.CONTINUE, onFailure: OnStepFailure.CONTINUE },
     {
       data: encodeRefundETHCalldata(),
       onSuccess: OnStepSuccess.STOP,
@@ -695,6 +701,11 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     cleanup,
   );
 
+  // `multicall` does not reject unused `msg.value` either, so always end by returning any ETH left.
+  const refundETH = encodeRefundETHCalldata();
+  if (!cleanup.includes(refundETH)) {
+    cleanup.push(refundETH);
+  }
   const zapCalldata = encodeMulticallCalldata([
     ...vaultPrefix,
     ...nativePrefix,

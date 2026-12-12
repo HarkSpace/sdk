@@ -316,6 +316,11 @@ function assembleAddLiquidityCalldata(args: {
     cleanup,
   );
 
+  // `multicall` does not reject unused `msg.value`, so always end by returning any ETH left.
+  const refundETH = encodeRefundETHCalldata();
+  if (!cleanup.includes(refundETH)) {
+    cleanup.push(refundETH);
+  }
   return encodeMulticallCalldata([
     ...vaultPrefix,
     ...nativePrefix,

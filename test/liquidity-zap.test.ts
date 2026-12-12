@@ -220,7 +220,15 @@ describe("composable zap settlement builders", () => {
     const steps = decodeZapMulticall(data);
     assert.deepEqual(
       steps.map((s) => s.functionName),
-      ["pull", "wrapERC4626", "wrapETH", "zapInThisPayer", "unwrapWETH9", "unwrapERC4626"],
+      [
+        "pull",
+        "wrapERC4626",
+        "wrapETH",
+        "zapInThisPayer",
+        "unwrapWETH9",
+        "unwrapERC4626",
+        "refundETH",
+      ],
     );
     assert.deepEqual(steps[0]!.args, [ASSET_B, 5_000n]);
     assert.deepEqual(steps[1]!.args, [VAULT_B, ZAP]);
@@ -241,7 +249,7 @@ describe("composable zap settlement builders", () => {
     const steps = decodeZapMulticall(data);
     assert.deepEqual(
       steps.map((s) => s.functionName),
-      ["pull", "wrapERC4626", "zapInThisPayer", "unwrapERC4626", "sweepToken"],
+      ["pull", "wrapERC4626", "zapInThisPayer", "unwrapERC4626", "sweepToken", "refundETH"],
     );
     assert.deepEqual(steps[3]!.args, [VAULT_A, REFUND_TO]);
     assert.deepEqual(steps[4]!.args, [USDC, 0n, REFUND_TO]);
@@ -265,7 +273,16 @@ describe("composable zap settlement builders", () => {
     const steps = decodeZapMulticall(data);
     assert.deepEqual(
       steps.map((s) => s.functionName),
-      ["pull", "wrapERC4626", "pull", "pull", "zapInThisPayer", "sweepToken", "unwrapERC4626"],
+      [
+        "pull",
+        "wrapERC4626",
+        "pull",
+        "pull",
+        "zapInThisPayer",
+        "sweepToken",
+        "unwrapERC4626",
+        "refundETH",
+      ],
     );
     assert.deepEqual(steps[0]!.args, [ASSET_A, 2_000n]);
     assert.deepEqual(steps[1]!.args, [VAULT_A, ZAP]);
@@ -390,7 +407,7 @@ describe("composable zap settlement builders", () => {
     );
   });
 
-  it("allowFailure wraps direct zap in a 2-step sequence that still refunds ETH on failure", () => {
+  it("allowFailure wraps direct zap in a 2-step sequence that refunds ETH after success or failure", () => {
     const directParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
     const data = sdk.prepareZapInCalldata({ params: directParams, allowFailure: true });
     const outer = decodeFunctionData({ abi: MetricOmmPoolLiquidityZapAbi, data });
@@ -398,14 +415,14 @@ describe("composable zap settlement builders", () => {
     const steps = outer.args[0];
     assert.equal(steps.length, 2);
     assert.equal(steps[0]!.data, sdk.encodeZapInCalldata(directParams));
-    assert.equal(steps[0]!.onSuccess, sdk.OnStepSuccess.STOP);
+    assert.equal(steps[0]!.onSuccess, sdk.OnStepSuccess.CONTINUE);
     assert.equal(steps[0]!.onFailure, sdk.OnStepFailure.CONTINUE);
     assert.equal(steps[1]!.data, sdk.encodeRefundETHCalldata());
     assert.equal(steps[1]!.onSuccess, sdk.OnStepSuccess.STOP);
     assert.equal(steps[1]!.onFailure, sdk.OnStepFailure.REVERT);
   });
 
-  it("allowFailure wraps native zap in a 2-step sequence with refundETH recovery on failure", () => {
+  it("allowFailure wraps native zap in a 2-step sequence that refunds ETH after success or failure", () => {
     const nativeParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
     const data = sdk.prepareZapInCalldata({
       params: nativeParams,
@@ -417,7 +434,7 @@ describe("composable zap settlement builders", () => {
     const steps = outer.args[0];
     assert.equal(steps.length, 2);
     assert.equal(steps[0]!.data, sdk.prepareZapInSupportingNativePaymentCalldata(nativeParams));
-    assert.equal(steps[0]!.onSuccess, sdk.OnStepSuccess.STOP);
+    assert.equal(steps[0]!.onSuccess, sdk.OnStepSuccess.CONTINUE);
     assert.equal(steps[0]!.onFailure, sdk.OnStepFailure.CONTINUE);
     assert.equal(steps[1]!.data, sdk.encodeRefundETHCalldata());
     assert.equal(steps[1]!.onSuccess, sdk.OnStepSuccess.STOP);

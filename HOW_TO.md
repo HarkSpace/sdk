@@ -161,9 +161,11 @@ const hash = await walletClient.sendTransaction({
 <!-- /snippet -->
 
 With `erc4626Asset` or `nativeErc4626Asset` input, unused vault shares are automatically unwrapped
-to `refundRecipient` (defaults to `params.recipient`) as the underlying asset or ETH. This covers
-exact-output swaps and single-hop exact-input swaps that stop early at `priceLimitX64` or when the
-pool runs out of liquidity. To spend both underlying assets and already-held
+to `refundRecipient` as the underlying asset or ETH. This covers exact-output swaps and single-hop
+exact-input swaps that stop early at `priceLimitX64` or when the pool runs out of liquidity.
+`refundRecipient` defaults to `params.recipient`, because the calldata does not know who will send
+it. **When the payer and `params.recipient` differ, set `refundRecipient` to the payer**, or the
+unspent input goes to the recipient. To spend both underlying assets and already-held
 vault shares in one swap, pass optional `sharesPullAmount` on the `erc4626Asset` or
 `nativeErc4626Asset` input.
 
@@ -588,6 +590,34 @@ const hash = await walletClient.sendTransaction({
 });
 ```
 <!-- /snippet -->
+
+#### Soft-failing zaps (`allowFailure`)
+
+`prepareZapInCalldata({ ..., allowFailure: true })` runs the zap inside the zap contract's
+`sequence`, so a zap that cannot deposit (a moved price, a deviation bound) does not revert the
+transaction; the caller's tokens stay with the caller. A `refundETH` step runs after the zap whether
+it succeeded or failed, so ETH attached to the call always comes back to `msg.sender`.
+
+> **Set the gas limit yourself.** Do not let the wallet or `eth_estimateGas` estimate the
+> `allowFailure: true` calldata. Estimation searches for the lowest gas at which the transaction
+> succeeds, and a soft-failing zap "succeeds" even when it runs out of gas and deposits nothing.
+> Estimate the same zap built with `allowFailure: false` (which reverts instead of soft-failing),
+> add a buffer, and pass that limit as `gas` when you send the `allowFailure: true` calldata.
+
+```typescript
+const strictGas = await publicClient.estimateGas({
+  account: walletClient.account.address,
+  to: liquidityZap,
+  data: prepareZapInCalldata({ ...options, allowFailure: false }),
+});
+const hash = await walletClient.sendTransaction({
+  to: liquidityZap,
+  data: prepareZapInCalldata({ ...options, allowFailure: true }),
+  gas: (strictGas * 5n) / 4n,
+});
+```
+
+Check the `ZapIn` event in the receipt to tell a deposit from a soft failure.
 
 ## Remove liquidity
 

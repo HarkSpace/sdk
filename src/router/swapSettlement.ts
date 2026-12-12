@@ -127,7 +127,10 @@ export interface PrepareSwapSettlementBase<TParams> {
   input?: SwapInputSettlement;
   /** Output settlement mode (defaults to `{ kind: "direct" }`). */
   output?: SwapOutputSettlement;
-  /** Recipient of leftover ERC-4626 input after the swap (defaults to `params.recipient`). */
+  /**
+   * Recipient of unspent ERC-4626 input after the swap, as the underlying asset or ETH. Defaults to
+   * `params.recipient`; set it to the payer whenever the payer and `params.recipient` differ.
+   */
   refundRecipient?: Address;
   /** Optional chain ID to validate/resolve wrapped native token (pass `null` to skip validation). */
   chainId?: number | null;
@@ -308,6 +311,52 @@ function buildInputCleanupCalls(
 }
 
 /**
+ * Appends `refundETH` unless the calls already include it. Inside `multicall` and `sequence` the
+ * router does not reject unused `msg.value`, so ETH attached to a call that does not spend it
+ * would otherwise stay on the router for the next caller. No settlement step after the swap
+ * spends ETH, so one `refundETH` anywhere after it is enough. A no-op when the router holds no ETH.
+ */
+function withTrailingEthRefund(calls: Hex[]): Hex[] {
+  const refund = encodeRefundETHCalldata();
+  return calls.includes(refund) ? calls : [...calls, refund];
+}
+
+/**
+ * Settlement calls run on the router's whole balance of a token, so the input refund must not
+ * also catch the output. Reject a route that ends in its own input vault share token when either
+ * side settles through the router.
+ */
+function assertDistinctSettlementTokens(
+  input: SwapInputSettlement,
+  output: SwapOutputSettlement,
+  poolTokenIn: Address,
+  poolTokenOut: Address,
+): void {
+  if (
+    isVaultInput(input) &&
+    output.kind !== "direct" &&
+    isAddressEqual(poolTokenIn, poolTokenOut)
+  ) {
+    throw new Error(
+      "ERC-4626 input settlement cannot be combined with output settlement when the route starts and ends in the same token",
+    );
+  }
+}
+
+/**
+ * The output settlement after an external swap consumes a specific token on the router: WETH for
+ * a native unwrap, or the pool's output vault for a redemption. A `fallback.tokenOut` override
+ * that delivers anything else would leave the whole output on the router, so reject it.
+ */
+function assertFallbackTokenOutSettles(expected: Address, tokenOut: Address, what: string): void {
+  if (!isAddressEqual(tokenOut, expected)) {
+    throw new Error(
+      `fallback.tokenOut (${tokenOut}) must be ${expected} because the fallback output is settled as ${what}`,
+    );
+  }
+}
+
+/**
  * `refundAsNative` returns unused external-swap input as ETH, which only makes sense when that
  * input is wrapped native. An overridden non-WETH `fallback.tokenIn` must not request it.
  */
@@ -315,16 +364,21 @@ function resolveFallbackRefundAsNative(
   input: SwapInputSettlement,
   fallback: SwapSettlementFallback,
   tokenIn: Address,
+  poolTokenIn: Address,
   chainId: number | null,
   wrappedNative: Address | null,
 ): boolean {
   if (!isNativeFamily(input.kind)) return false;
   if (!fallback.tokenIn) return true;
-  const weth = resolveOptionalWrappedNative(
-    chainId,
-    wrappedNative,
-    input.kind === "nativeErc4626Asset" ? input.asset : undefined,
-  );
+  // `native` input means the pool's input token is wrapped native; a vault input needs it resolved.
+  const weth =
+    input.kind === "native"
+      ? poolTokenIn
+      : resolveOptionalWrappedNative(
+          chainId,
+          wrappedNative,
+          input.kind === "nativeErc4626Asset" ? input.asset : undefined,
+        );
   return weth !== undefined && isAddressEqual(tokenIn, weth);
 }
 
@@ -360,13 +414,32 @@ function buildFallbackMulticall(
       amountOutMinimum: fallback.amountOutMinimum ?? baseExternalParams.amountOutMinimum,
       recipient: swapRecipient,
     };
+    if (useThisPayer && !isAddressEqual(extParams.tokenIn, poolTokenIn)) {
+      throw new Error(
+        `fallback.tokenIn (${extParams.tokenIn}) must be the pool input vault ${poolTokenIn} when tradesVaultShares spends the wrapped ERC-4626 input`,
+      );
+    }
+    if (output.kind !== "direct") {
+      assertFallbackTokenOutSettles(
+        poolTokenOut,
+        extParams.tokenOut,
+        `${output.kind} from the pool output token`,
+      );
+    }
     const prefix = buildInputPrefixCalls(input, poolTokenIn, simpleRouter, chainId, wrappedNative);
     const swapCall = encodeExternalSwapCalldata(
       fallback.executor,
       extParams,
       useThisPayer,
       input.kind === "native" &&
-        resolveFallbackRefundAsNative(input, fallback, extParams.tokenIn, chainId, wrappedNative),
+        resolveFallbackRefundAsNative(
+          input,
+          fallback,
+          extParams.tokenIn,
+          poolTokenIn,
+          chainId,
+          wrappedNative,
+        ),
     );
     // The external swap delivers WETH here, so `fallback.amountOutMinimum` (same units) takes
     // precedence over `output.amountOutMinimum` for the unwrap, as in the underlying-asset branch.
@@ -384,7 +457,10 @@ function buildFallbackMulticall(
       wrappedNative,
     );
     const cleanup = buildInputCleanupCalls(input, poolTokenIn, refundRecipient, simpleRouter);
-    return encodeMulticallCalldata([...prefix, swapCall, ...outputSuffix, ...cleanup]);
+    // Refund unspent input before redeeming the output; see prepareSwapWithSettlement.
+    return encodeMulticallCalldata(
+      withTrailingEthRefund([...prefix, swapCall, ...cleanup, ...outputSuffix]),
+    );
   }
 
   // Default: external aggregator trades the user's underlying assets directly.
@@ -459,8 +535,20 @@ function buildFallbackMulticall(
     amountOutMinimum = baseExternalParams.amountOutMinimum;
   }
 
-  const nativeIn = isNativeFamily(input.kind);
   const nativeOut = isNativeFamily(output.kind);
+  if (fallback.tokenOut && nativeOut) {
+    // `native` output means the pool's output token is wrapped native; a vault output needs it resolved.
+    const weth =
+      output.kind === "nativeErc4626Asset"
+        ? resolveOptionalWrappedNative(chainId, wrappedNative, output.asset)
+        : poolTokenOut;
+    if (!weth) {
+      throw new Error(
+        "fallback.tokenOut with nativeErc4626Asset output requires output.asset, wrappedNative, or chainId to validate it",
+      );
+    }
+    assertFallbackTokenOutSettles(weth, tokenOut, "native ETH");
+  }
   const swapRecipient = nativeOut
     ? requireSimpleRouter(simpleRouter, "fallback native output unwrap")
     : recipient;
@@ -479,16 +567,13 @@ function buildFallbackMulticall(
       fallback.executor,
       extParams,
       false,
-      resolveFallbackRefundAsNative(input, fallback, tokenIn, chainId, wrappedNative),
+      resolveFallbackRefundAsNative(input, fallback, tokenIn, poolTokenIn, chainId, wrappedNative),
     ),
   ];
   if (nativeOut) {
     calls.push(encodeUnwrapWETH9Calldata(amountOutMinimum, recipient));
   }
-  if (nativeIn) {
-    calls.push(encodeRefundETHCalldata());
-  }
-  return encodeMulticallCalldata(calls);
+  return encodeMulticallCalldata(withTrailingEthRefund(calls));
 }
 
 function prepareSwapWithSettlement(args: {
@@ -526,6 +611,8 @@ function prepareSwapWithSettlement(args: {
     throw new Error("Cannot use native ETH settlement for both swap input and output");
   }
 
+  assertDistinctSettlementTokens(input, output, poolTokenIn, poolTokenOut);
+
   const useThisPayer = isVaultInput(input);
   const swapRecipient =
     output.kind === "direct"
@@ -545,12 +632,19 @@ function prepareSwapWithSettlement(args: {
   );
   const cleanup = buildInputCleanupCalls(input, poolTokenIn, refundRecipient, simpleRouter);
 
-  const calls = [...prefix, coreCall, ...outputSuffix, ...cleanup];
+  // Refund unspent input before redeeming the output. Redemption and `sweepToken` act on the
+  // router's whole balance, so when the output vault's underlying is the input vault share token
+  // the unspent input would otherwise be swept to the output recipient and counted toward its minimum.
+  const calls = [...prefix, coreCall, ...cleanup, ...outputSuffix];
+  if (calls.length === 1 && !fallback) {
+    return calls[0]!;
+  }
+  const settledCalls = withTrailingEthRefund(calls);
   if (!fallback) {
-    return calls.length === 1 ? calls[0]! : encodeMulticallCalldata(calls);
+    return encodeMulticallCalldata(settledCalls);
   }
 
-  const primaryMulticall = encodeMulticallCalldata(calls);
+  const primaryMulticall = encodeMulticallCalldata(settledCalls);
   const fallbackMulticall = buildFallbackMulticall(
     baseExternalParams!,
     fallback,
