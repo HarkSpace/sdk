@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-12
+
+### Breaking changes
+
+- **Periphery redeployment** (from `metric-periphery` `04138568c04e9b86e34da5432d3d4f8ceef425de`, all 12 chains) — `simpleRouter` is now `0xfbE0C77E5Ac02bAd241fd430307478Eb91A8A92B`, `liquidityAdder` `0x768587F812460B85adD52Ec6974Ca942E1fEF945`, `externalSwapExecutor` `0xBD083a5F73E4762a3F08C101661fFD236dE31227`, `dataProvider` `0x9831026ce8D3C797D629A34D3200195194861116` and `quoter` `0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c`. Applications must update their transaction and approval targets.
+- **`ChainAddresses`** — new required fields `liquidityZap` and `extensions.binShareCapExtension`. Code that builds its own `ChainAddresses` objects must set them.
+
+### Added
+
+- **ERC-4626 payment encoders & `PAYER_BALANCE`** — `encodePullCalldata`, `encodeWrapETHCalldata`, `encodeWrapERC4626Calldata`, `encodeUnwrapERC4626Calldata`, `encodeExact{Input,Output}{Single,}ThisPayerCalldata`, and `encodeAddLiquidity{ExactShares,Weighted}{Self,WithOwner}ThisPayerCalldata`, plus `PAYER_BALANCE` (`type(uint128).max`).
+- **Composable swap & liquidity-add settlement builders** — `prepareExact{Input,Output}{Single,}SwapCalldata` (with optional external-swap `fallback`) and `prepareAddLiquidity{ExactShares,Weighted}Calldata` supporting `"direct"`, `"native"`, `"erc4626Asset"`, and `"nativeErc4626Asset"` per side/leg (including `sharesPullAmount` and `(native, erc4626Asset)` via `wrapETH`).
+- **`MetricOmmPoolLiquidityZap` support** — `MetricOmmPoolLiquidityZapAbi`, `ChainAddresses.liquidityZap` (`0xAAA7a405C7b357970361995C1061634e4df8E569` on all 12 chains), `MAX_ZAP_WEIGHT_SUM`, `buildZapWeights`, `buildZapInParams`, `encodeZapInCalldata`, `encodeZapInThisPayerCalldata`, `encodeEstimateZapSwapCalldata`, `prepareZapInSupportingNativePaymentCalldata`, composable `prepareZapInCalldata` (supporting `"direct"`, `"native"`, `"erc4626Asset"`, and `"nativeErc4626Asset"` per leg), `resolveLiquidityZapAddress`, `estimateZapSwap`, and `simulateZapIn`.
+- **Zap `allowFailure`** — `prepareZapInCalldata({ allowFailure: true })` wraps the zap in `MetricOmmPoolLiquidityZap.sequence`, so a failing zap soft-fails instead of reverting the transaction. When a leg pays in native ETH, a `refundETH` recovery step returns `msg.value` to the sender.
+- **`ChainAddresses.extensions.binShareCapExtension`** — `0x84fb7d80bD71766033D7a3BE5bDA6795E12800E9` on all 12 chains.
+- **Docs** — HOW_TO recipes for ERC-4626 swaps, ERC-4626 liquidity adds and zaps, generated from tested `examples/*.ts`.
+
 ## [0.8.0] - 2026-12-09
 
 ### Changed

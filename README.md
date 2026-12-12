@@ -171,7 +171,7 @@ import {
 
 ## Contributing
 
-Built against metric-periphery `1d129aea5fda9d1dc9746ec6608f3813be84751d` (Metric Core
+Built against metric-periphery `04138568c04e9b86e34da5432d3d4f8ceef425de` (Metric Core
 `d4d0e2a3a7d690fdfed9829239e5ec3d8c4c9575`).
 
 ```bash
