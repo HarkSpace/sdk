@@ -2,9 +2,9 @@ export const MetricOmmSwapQuoterAbi = [
   {
     inputs: [
       {
-        internalType: "uint128",
+        internalType: "uint256",
         name: "amount",
-        type: "uint128",
+        type: "uint256",
       },
     ],
     name: "AmountTooLarge",
@@ -13,9 +13,9 @@ export const MetricOmmSwapQuoterAbi = [
   {
     inputs: [
       {
-        internalType: "uint128",
+        internalType: "uint256",
         name: "amount",
-        type: "uint128",
+        type: "uint256",
       },
     ],
     name: "AmountTooLarge",

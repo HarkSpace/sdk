@@ -1,6 +1,6 @@
 {
   "name": "@metric.xyz/metric-omm-sdk-v1",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Metric AMM SDK — v1 contracts (SimpleRouter, SwapQuoter, LiquidityAdder, extensions, add/removeLiquidity)",
   "type": "module",
   "main": "dist/index.js",
@@ -20,7 +20,8 @@
     "dist",
     "src",
     "README.md",
-    "HOW_TO.md"
+    "HOW_TO.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc",
@@ -55,9 +56,9 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Metric-OMM/metric-sdk.git"
+    "url": "https://github.com/Metricxyz/sdk.git"
   },
-  "metricPeripheryRef": "ac20306598840275ea7277527196a888e46dbab9",
+  "metricPeripheryRef": "04138568c04e9b86e34da5432d3d4f8ceef425de",
   "dependencies": {
     "viem": "^2.x"
   },

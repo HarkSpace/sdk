@@ -10,6 +10,8 @@ import {
   isChainDeployed,
   isChainSupported,
 } from "../src/addresses.js";
+import * as abis from "../src/abis/index.js";
+import * as sdk from "../src/index.js";
 
 describe("v1 addresses", () => {
   it("bundles the twelve deployed chains", () => {
@@ -40,6 +42,7 @@ describe("v1 addresses", () => {
       assert.equal(addresses.factory, eth.factory);
       assert.equal(addresses.poolDeployer, eth.poolDeployer);
       assert.equal(addresses.liquidityAdder, eth.liquidityAdder);
+      assert.equal(addresses.liquidityZap, eth.liquidityZap);
       assert.equal(addresses.dataProvider, eth.dataProvider);
       assert.equal(addresses.simpleRouter, eth.simpleRouter);
       assert.equal(addresses.externalSwapExecutor, eth.externalSwapExecutor);
@@ -52,6 +55,7 @@ describe("v1 addresses", () => {
         factory: eth.factory,
         poolDeployer: eth.poolDeployer,
         liquidityAdder: eth.liquidityAdder,
+        liquidityZap: eth.liquidityZap,
         dataProvider: eth.dataProvider,
         simpleRouter: eth.simpleRouter,
         externalSwapExecutor: eth.externalSwapExecutor,
@@ -61,22 +65,24 @@ describe("v1 addresses", () => {
       {
         factory: "0x2a53833cc95548cf52c7b159110e22D3a9018f32",
         poolDeployer: "0x2E0A99A2E352043d1CA489cF45bf7B511BCcC738",
-        liquidityAdder: "0xfFc65b3bef0544B2dbFa40dEea02C61F60397958",
-        dataProvider: "0x9BB15FE2B214E37d19A6c59eE7B132e787FdfB2a",
-        simpleRouter: "0x02201E6f13c41506c7Bb635d7543F98826229aB7",
-        externalSwapExecutor: "0x578C80DeC5D4Aa1F2879985e6e8d91Fc268e4AC2",
-        quoter: "0x3B9ea79f482094323d06064E637a7F4528560fcb",
+        liquidityAdder: "0x768587F812460B85adD52Ec6974Ca942E1fEF945",
+        liquidityZap: "0xAAA7a405C7b357970361995C1061634e4df8E569",
+        dataProvider: "0x9831026ce8D3C797D629A34D3200195194861116",
+        simpleRouter: "0xfbE0C77E5Ac02bAd241fd430307478Eb91A8A92B",
+        externalSwapExecutor: "0xBD083a5F73E4762a3F08C101661fFD236dE31227",
+        quoter: "0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c",
         extensions: {
           depositAllowlistExtension: "0x65FBa4Ee8f50772aB384f19e5520DdA420B1B47D",
           swapAllowlistExtension: "0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582",
           oracleValueStopLossExtension: "0xE4038fA09f0bB9963068afaF97BE0c045155090D",
           priceVelocityGuardExtension: "0xEbc53e61078976118E384f110c262A263decB84B",
+          binShareCapExtension: "0x84fb7d80bD71766033D7a3BE5bDA6795E12800E9",
         },
       },
     );
   });
 
-  it("chains with APP contracts use the current pair and key earlier ones as legacy versions", () => {
+  it("chains with APP contracts use the current pair and key the previous one as legacy version 1", () => {
     for (const chainId of getSupportedChainIds().filter((id) => id !== ChainId.ELYSIUM)) {
       const addresses = ADDRESSES[chainId];
       assert.equal(addresses.immutableAppPoolHelper, "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37");
@@ -160,5 +166,14 @@ describe("v1 addresses", () => {
 
   it("getAddressesOrThrow rejects unsupported chains", () => {
     assert.throws(() => getAddressesOrThrow(10), /Chain 10 has no v1 deployment in this SDK/);
+  });
+
+  it("exports the BinShareCapExtension ABI like the other bundled extensions", () => {
+    assert.equal(sdk.BinShareCapExtensionAbi, abis.BinShareCapExtensionAbi);
+    const functions = abis.BinShareCapExtensionAbi.filter((item) => item.type === "function").map(
+      (item) => item.name,
+    );
+    assert.ok(functions.includes("defaultMaxBinShares"));
+    assert.ok(functions.includes("beforeAddLiquidity"));
   });
 });

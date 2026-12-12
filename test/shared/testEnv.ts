@@ -14,6 +14,17 @@ export async function deployLinkedPoolDeployer(viem: any, factoryAddress: Addres
   });
 }
 
+export async function deployLinkedLiquidityZap(
+  viem: any,
+  factoryAddress: Address,
+  wethAddress: Address,
+) {
+  const zapMath = await viem.deployContract("ZapMath", []);
+  return viem.deployContract("MetricOmmPoolLiquidityZap", [factoryAddress, wethAddress], {
+    libraries: { ZapMath: zapMath.address },
+  });
+}
+
 export type MetricTestEnv = {
   publicClient: any;
   deployer: any;

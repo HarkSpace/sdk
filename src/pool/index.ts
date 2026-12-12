@@ -56,6 +56,8 @@ export {
   buildAddLiquidityExactSharesParamsFromBinTargets,
   encodeAddLiquidityExactSharesSelfCalldata,
   encodeAddLiquidityExactSharesWithOwnerCalldata,
+  encodeAddLiquidityExactSharesSelfThisPayerCalldata,
+  encodeAddLiquidityExactSharesWithOwnerThisPayerCalldata,
   type BuildModifyLiquidityArgsForAdditionParams,
   type BuildModifyLiquidityArgsForUniformAdditionParams,
 } from "./liquidityAddExactShares.js";
@@ -67,6 +69,8 @@ export {
   scaleWeightedPoolDeltasToFitCaps,
   encodeAddLiquidityWeightedSelfCalldata,
   encodeAddLiquidityWeightedWithOwnerCalldata,
+  encodeAddLiquidityWeightedSelfThisPayerCalldata,
+  encodeAddLiquidityWeightedWithOwnerThisPayerCalldata,
 } from "./liquidityAddWeighted.js";
 
 export {
@@ -77,7 +81,37 @@ export {
 } from "./nativeLiquidity.js";
 
 export {
+  prepareAddLiquidityExactSharesCalldata,
+  prepareAddLiquidityWeightedCalldata,
+  type LiquidityLegSettlement,
+  type PrepareAddLiquidityExactSharesOptions,
+  type PrepareAddLiquidityWeightedOptions,
+} from "./liquiditySettlement.js";
+
+export {
   prepareLiquidityCursorBounds,
   computeLiquidityCursorBounds,
   type ComputeLiquidityCursorBoundsParams,
 } from "./cursorBounds.js";
+
+export {
+  MAX_ZAP_WEIGHT_SUM,
+  buildZapWeights,
+  buildZapInParams,
+  encodeZapInCalldata,
+  encodeZapInThisPayerCalldata,
+  encodeEstimateZapSwapCalldata,
+  prepareZapInSupportingNativePaymentCalldata,
+  prepareZapInCalldata,
+  resolveLiquidityZapAddress,
+  estimateZapSwap,
+  simulateZapIn,
+  type ZapInParams,
+  type ZapInResult,
+  type EstimateZapSwapResult,
+  type EstimateZapSwapInput,
+  type BuildZapInParamsParams,
+  type PrepareZapInOptions,
+  type EstimateZapSwapParams,
+  type SimulateZapInParams,
+} from "./liquidityZap.js";

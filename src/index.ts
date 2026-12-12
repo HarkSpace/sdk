@@ -28,7 +28,14 @@ export type {
 } from "./types.js";
 
 // ============ Constants ============
-export { Q64, MAX_UINT128, MAX_INT128, MAX_UINT104, MAX_INT104 } from "./constants.js";
+export {
+  Q64,
+  MAX_UINT128,
+  PAYER_BALANCE,
+  MAX_INT128,
+  MAX_UINT104,
+  MAX_INT104,
+} from "./constants.js";
 
 // ============ Addresses ============
 export {
@@ -52,11 +59,13 @@ export {
   MetricOmmSwapQuoterAbi,
   MetricOmmSimpleRouterAbi,
   MetricOmmPoolLiquidityAdderAbi,
+  MetricOmmPoolLiquidityZapAbi,
   MetricOmmPoolFactoryAbi,
   DepositAllowlistExtensionAbi,
   SwapAllowlistExtensionAbi,
   PriceVelocityGuardExtensionAbi,
   OracleValueStopLossExtensionAbi,
+  BinShareCapExtensionAbi,
   OracleProviderAbi,
   ImmutableAppPoolHelperAbi,
 } from "./abis/index.js";
@@ -147,6 +156,8 @@ export {
   buildAddLiquidityExactSharesParamsFromBinTargets,
   encodeAddLiquidityExactSharesSelfCalldata,
   encodeAddLiquidityExactSharesWithOwnerCalldata,
+  encodeAddLiquidityExactSharesSelfThisPayerCalldata,
+  encodeAddLiquidityExactSharesWithOwnerThisPayerCalldata,
   type BuildModifyLiquidityArgsForAdditionParams,
   type BuildModifyLiquidityArgsForUniformAdditionParams,
 } from "./pool/liquidityAddExactShares.js";
@@ -158,6 +169,8 @@ export {
   scaleWeightedPoolDeltasToFitCaps,
   encodeAddLiquidityWeightedSelfCalldata,
   encodeAddLiquidityWeightedWithOwnerCalldata,
+  encodeAddLiquidityWeightedSelfThisPayerCalldata,
+  encodeAddLiquidityWeightedWithOwnerThisPayerCalldata,
 } from "./pool/liquidityAddWeighted.js";
 
 export {
@@ -165,19 +178,47 @@ export {
   prepareAddLiquidityExactSharesWithOwnerSupportingNativePaymentCalldata,
   prepareAddLiquidityWeightedSelfSupportingNativePaymentCalldata,
   prepareAddLiquidityWeightedWithOwnerSupportingNativePaymentCalldata,
+  prepareAddLiquidityExactSharesCalldata,
+  prepareAddLiquidityWeightedCalldata,
+  type LiquidityLegSettlement,
+  type PrepareAddLiquidityExactSharesOptions,
+  type PrepareAddLiquidityWeightedOptions,
   UNCONSTRAINED_LIQUIDITY_CURSOR_BOUNDS,
   type LiquidityCursorBounds,
   prepareLiquidityCursorBounds,
   computeLiquidityCursorBounds,
   type ComputeLiquidityCursorBoundsParams,
+  MAX_ZAP_WEIGHT_SUM,
+  buildZapWeights,
+  buildZapInParams,
+  encodeZapInCalldata,
+  encodeZapInThisPayerCalldata,
+  encodeEstimateZapSwapCalldata,
+  prepareZapInSupportingNativePaymentCalldata,
+  prepareZapInCalldata,
+  resolveLiquidityZapAddress,
+  estimateZapSwap,
+  simulateZapIn,
+  type ZapInParams,
+  type ZapInResult,
+  type EstimateZapSwapResult,
+  type EstimateZapSwapInput,
+  type BuildZapInParamsParams,
+  type PrepareZapInOptions,
+  type EstimateZapSwapParams,
+  type SimulateZapInParams,
 } from "./pool/index.js";
 
 // ============ PeripheryPayments ============
 export {
   encodeMulticallCalldata,
   encodeRefundETHCalldata,
+  encodeWrapETHCalldata,
   encodeSweepTokenCalldata,
   encodeUnwrapWETH9Calldata,
+  encodePullCalldata,
+  encodeWrapERC4626Calldata,
+  encodeUnwrapERC4626Calldata,
 } from "./peripheryPayments/index.js";
 
 // ============ Quoter Functions ============
@@ -213,6 +254,10 @@ export {
   encodeExactOutputSingleCalldata,
   encodeExactInputCalldata,
   encodeExactOutputCalldata,
+  encodeExactInputSingleThisPayerCalldata,
+  encodeExactOutputSingleThisPayerCalldata,
+  encodeExactInputThisPayerCalldata,
+  encodeExactOutputThisPayerCalldata,
   encodeZeroForOneBitMap,
   prepareExactInputSingleCalldata,
   prepareExactOutputSingleCalldata,
@@ -226,6 +271,14 @@ export {
   prepareExactOutputSingleSupportingNativePaymentCalldata,
   prepareExactOutputSingleAndUnwrapCalldata,
   prepareExactOutputAndUnwrapCalldata,
+  prepareExactInputSingleSwapCalldata,
+  prepareExactInputSwapCalldata,
+  prepareExactOutputSingleSwapCalldata,
+  prepareExactOutputSwapCalldata,
+  type SwapInputSettlement,
+  type SwapOutputSettlement,
+  type SwapSettlementFallback,
+  type PrepareSwapSettlementBase,
   type ExactInputSingleParams,
   type ExactOutputSingleParams,
   type ExactInputParams,

@@ -22,7 +22,9 @@ its wrapped token, `addresses.wrappedNative` (WAVAX, WBNB, … on other chains).
 ## Swaps
 
 Send swaps to `addresses.simpleRouter` and approve an ERC-20 `tokenIn` on it first
-([single-pool example](./README.md#quick-start)). Builders quote the pool live and turn
+([single-pool example](./README.md#quick-start)). Send plain (non-native) swaps with `value: 0`:
+the router does not refund ETH attached to them. To pay in ETH, use the native-payment helpers
+below. Builders quote the pool live and turn
 `slippagePercent` into `amountOutMinimum`; `quoterAddress` defaults to the bundled quoter for
 `publicClient`'s chain. For exact output, use `buildExactOutput*Params` with
 `encodeExactOutput*Calldata`, which set `amountInMaximum` instead.
@@ -130,6 +132,47 @@ const hash = await walletClient.sendTransaction({
 | Pay in ETH, exact input | `prepareExactInput[Single]SupportingNativePaymentCalldata` | up to `amountIn`; a shortfall is pulled as WETH, so approve WETH on the router |
 | Pay in ETH, exact output | `prepareExactOutput[Single]SupportingNativePaymentCalldata` | any; a shortfall against the actual input is pulled as WETH, unused ETH is refunded |
 | Receive ETH | `prepareExactInput[Single]AndUnwrapCalldata`, `prepareExactOutput[Single]AndUnwrapCalldata` | none |
+
+### ERC-4626 underlying assets (wrap / unwrap)
+
+When a pool trades ERC-4626 **vault shares** (`tokenIn` / `tokenOut`) but the caller holds or wants
+the vault's **underlying asset** (`vault.asset()`), use the composable settlement builders:
+`prepareExactInputSingleSwapCalldata`, `prepareExactInputSwapCalldata`,
+`prepareExactOutputSingleSwapCalldata`, or `prepareExactOutputSwapCalldata`. Each side (`input` /
+`output`) independently takes `{ kind: "direct" }` (default — plain ERC-20 or already-held vault
+shares), `{ kind: "native" }`, `{ kind: "erc4626Asset", ... }`, or
+`{ kind: "nativeErc4626Asset", ... }`, plus an optional `fallback` for external-swap sequences.
+Approve the underlying `assetIn` on `addresses.simpleRouter`.
+
+<!-- snippet: examples/swapErc4626.ts -->
+```typescript
+import { prepareExactInputSingleSwapCalldata } from "@metric.xyz/metric-omm-sdk-v1";
+
+const data = prepareExactInputSingleSwapCalldata({
+  params, // pool-level params: tokenIn = vaultIn shares, tokenOut = vaultOut shares
+  simpleRouter: addresses.simpleRouter,
+  input: { kind: "erc4626Asset", asset: assetIn, amount: assetAmountIn },
+  output: { kind: "erc4626Asset", asset: assetOut, amountOutMinimum: assetAmountOutMinimum },
+});
+
+const hash = await walletClient.sendTransaction({
+  to: addresses.simpleRouter,
+  data,
+});
+```
+<!-- /snippet -->
+
+With `erc4626Asset` or `nativeErc4626Asset` input, unused vault shares are automatically unwrapped
+to `refundRecipient` as the underlying asset or ETH. This covers exact-output swaps and single-hop
+exact-input swaps that stop early at `priceLimitX64` or when the pool runs out of liquidity.
+`refundRecipient` defaults to `params.recipient`, because the calldata does not know who will send
+it. **When the payer and `params.recipient` differ, set `refundRecipient` to the payer**, or the
+unspent input goes to the recipient. With `nativeErc4626Asset` input and a `fallback` whose
+`tokenIn` is set explicitly to WETH, pass `chainId` or `wrappedNative` (or `input.asset`) so the
+builder can recognise WETH; otherwise unspent fallback input comes back as WETH instead of ETH. To
+spend both underlying assets and already-held
+vault shares in one swap, pass optional `sharesPullAmount` on the `erc4626Asset` or
+`nativeErc4626Asset` input.
 
 ### From the route API
 
@@ -414,6 +457,177 @@ const hash = await walletClient.sendTransaction({
 
 For weighted adds use `prepareAddLiquidityWeightedSelfSupportingNativePaymentCalldata` (or the
 `WithOwner` variant).
+
+### ERC-4626 underlying assets
+
+When one or both pool legs are ERC-4626 **vault shares** and the caller holds the underlying
+**asset** (`vault.asset()`), use `prepareAddLiquidityExactSharesCalldata` or
+`prepareAddLiquidityWeightedCalldata` (omit `params.owner` for caller-owned positions, or set it for
+explicit ownership). Set `token0` / `token1` independently to `"direct"`, `"native"`,
+`"erc4626Asset"`, or `"nativeErc4626Asset"`. Pass `PAYER_BALANCE` for vault (`erc4626Asset` /
+`nativeErc4626Asset`) and `native` leg caps **when using ERC-4626 (`ThisPayer`) mode** — never on a
+`direct` leg or when neither leg is a vault (those paths take explicit amounts). Provide
+`refundRecipient` (defaults to `params.owner` — third-party payers / relayers should set
+`refundRecipient` explicitly so leftovers return to the payer).
+
+<!-- snippet: examples/addLiquidityErc4626.ts -->
+```typescript
+import { PAYER_BALANCE, prepareAddLiquidityWeightedCalldata } from "@metric.xyz/metric-omm-sdk-v1";
+
+const data = prepareAddLiquidityWeightedCalldata({
+  params: {
+    pool,
+    salt,
+    weightDeltas,
+    maxAmountToken0: PAYER_BALANCE,
+    maxAmountToken1: PAYER_BALANCE,
+    ...bounds,
+  },
+  liquidityAdder: addresses.liquidityAdder,
+  wrappedNative: addresses.wrappedNative,
+  refundRecipient: walletClient.account.address,
+  token0: { kind: "native" },
+  token1: { kind: "erc4626Asset", vault: vault1, asset: asset1, amount: asset1Amount },
+});
+
+const hash = await walletClient.sendTransaction({
+  to: addresses.liquidityAdder,
+  data,
+  value: ethAmount,
+});
+```
+<!-- /snippet -->
+
+### Zap liquidity (single-sided or arbitrary ratio)
+
+`MetricOmmPoolLiquidityZap` deposits token0 and token1 in any ratio (including single-sided) into a
+weighted bin shape by swapping the excess token in the same pool and refunding any leftover.
+`buildZapInParams` computes cursor bounds and defaults `valueWeights: true` so `weights` express
+target value proportions at the pre-swap mid price. Simulate with `simulateZapIn` to set
+`minAmount0Deposited` / `minAmount1Deposited` from the expected deposit minus slippage.
+
+<!-- snippet: examples/zapLiquidity.ts -->
+```typescript
+import { erc20Abi } from "viem";
+import {
+  buildZapInParams,
+  encodeZapInCalldata,
+  estimateZapSwap,
+  simulateZapIn,
+  type ChainAddresses,
+} from "@metric.xyz/metric-omm-sdk-v1";
+
+const params = await buildZapInParams({
+  publicClient,
+  pool,
+  owner: walletClient.account.address,
+  bins,
+  weights,
+  amount0In,
+  amount1In: 0n,
+  maxOracleDistanceChangePercent: 1,
+  maxDeviationE6: 5_000, // 0.5%
+  deadline,
+  salt,
+  factoryAddress: addresses.factory,
+  dataProviderAddress: addresses.dataProvider,
+});
+
+// Optional: inspect the first swap the zap will make before approving.
+const estimate = await estimateZapSwap({
+  publicClient,
+  params,
+  liquidityZapAddress: liquidityZap,
+});
+
+const approveHash = await walletClient.writeContract({
+  address: token0,
+  abi: erc20Abi,
+  functionName: "approve",
+  args: [liquidityZap, amount0In],
+});
+await publicClient.waitForTransactionReceipt({ hash: approveHash });
+
+// Simulate to derive minAmount0Deposited / minAmount1Deposited (e.g. 1% slippage).
+const preview = await simulateZapIn({
+  publicClient,
+  params,
+  account: walletClient.account,
+  liquidityZapAddress: liquidityZap,
+});
+
+const hash = await walletClient.sendTransaction({
+  to: liquidityZap,
+  data: encodeZapInCalldata({
+    ...params,
+    minAmount0Deposited: (preview.amount0Deposited * 99n) / 100n,
+    minAmount1Deposited: (preview.amount1Deposited * 99n) / 100n,
+  }),
+});
+```
+<!-- /snippet -->
+
+For native ETH on a WETH leg, use `prepareZapInSupportingNativePaymentCalldata(params)` and attach
+`value`. For ERC-4626 vault legs funded with underlying assets (or native ETH), use
+`prepareZapInCalldata` — it wraps via `multicall` + `zapInThisPayer` with `refundTo = liquidityZap`
+and unwraps/sweeps both legs in cleanup:
+
+<!-- snippet: examples/zapLiquidity.ts#erc4626 -->
+```typescript
+import {
+  PAYER_BALANCE,
+  prepareZapInCalldata,
+  type ZapInParams,
+} from "@metric.xyz/metric-omm-sdk-v1";
+
+const data = prepareZapInCalldata({
+  params: { ...params, amount0In: PAYER_BALANCE, amount1In: 0n },
+  liquidityZap,
+  refundRecipient: walletClient.account.address,
+  token0: { kind: "erc4626Asset", vault: vault0, asset: asset0, amount: asset0Amount },
+  // `token` is required even when amount1In === 0n so any token1 refund from the swap is swept.
+  token1: { kind: "direct", token: token1 },
+});
+
+const hash = await walletClient.sendTransaction({
+  to: liquidityZap,
+  data,
+});
+```
+<!-- /snippet -->
+
+#### Soft-failing zaps (`allowFailure`)
+
+`prepareZapInCalldata({ ..., allowFailure: true })` runs the zap inside the zap contract's
+`sequence`, so a zap that cannot deposit (a moved price, a deviation bound) does not revert the
+transaction; the caller's tokens stay with the caller. A `refundETH` step runs after the zap whether
+it succeeded or failed, so unspent ETH always comes back to `msg.sender`.
+
+> **Set the gas limit yourself.** Do not let the wallet or `eth_estimateGas` estimate the
+> `allowFailure: true` calldata. Estimation searches for the lowest gas at which the transaction
+> succeeds, and a soft-failing zap "succeeds" even when it runs out of gas and deposits nothing.
+> Estimate the same zap built with `allowFailure: false` (which reverts instead of soft-failing),
+> add a buffer, and pass that limit as `gas` when you send the `allowFailure: true` calldata. For a
+> zap with a native leg, estimate with the same `value` you will send: without it the strict zap
+> reverts or takes a different path, and the estimate does not match the real call.
+
+```typescript
+// `value` is the ETH for a native leg, or 0n; use the same value for both calls.
+const strictGas = await publicClient.estimateGas({
+  account: walletClient.account.address,
+  to: liquidityZap,
+  data: prepareZapInCalldata({ ...options, allowFailure: false }),
+  value,
+});
+const hash = await walletClient.sendTransaction({
+  to: liquidityZap,
+  data: prepareZapInCalldata({ ...options, allowFailure: true }),
+  value,
+  gas: (strictGas * 5n) / 4n,
+});
+```
+
+Check the `ZapIn` event in the receipt to tell a deposit from a soft failure.
 
 ## Remove liquidity
 

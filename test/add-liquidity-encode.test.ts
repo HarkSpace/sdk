@@ -103,4 +103,106 @@ describe("LiquidityAdder calldata encoders (v1)", () => {
     assert.ok(data.startsWith("0x"));
     assert.notEqual(data, sdk.encodeAddLiquidityExactSharesSelfCalldata(params));
   });
+
+  it("encodeAddLiquidityExactSharesSelfThisPayerCalldata matches viem", () => {
+    const viaSdk = sdk.encodeAddLiquidityExactSharesSelfThisPayerCalldata({
+      pool,
+      salt,
+      deltas,
+      maxAmountToken0: sdk.PAYER_BALANCE,
+      maxAmountToken1: 2_000n,
+    });
+    const direct = encodeFunctionData({
+      abi: MetricOmmPoolLiquidityAdderAbi,
+      functionName: "addLiquidityExactSharesThisPayer",
+      args: [
+        pool,
+        salt,
+        { binIdxs: [...deltas.binIdxs], shares: [...deltas.shares] },
+        sdk.PAYER_BALANCE,
+        2_000n,
+        bounds,
+        "0x",
+      ],
+    });
+    assert.equal(viaSdk, direct);
+  });
+
+  it("encodeAddLiquidityExactSharesWithOwnerThisPayerCalldata matches viem", () => {
+    const viaSdk = sdk.encodeAddLiquidityExactSharesWithOwnerThisPayerCalldata({
+      pool,
+      owner,
+      salt,
+      deltas,
+      maxAmountToken0: 1n,
+      maxAmountToken1: sdk.PAYER_BALANCE,
+    });
+    const direct = encodeFunctionData({
+      abi: MetricOmmPoolLiquidityAdderAbi,
+      functionName: "addLiquidityExactSharesThisPayer",
+      args: [
+        pool,
+        owner,
+        salt,
+        { binIdxs: [...deltas.binIdxs], shares: [...deltas.shares] },
+        1n,
+        sdk.PAYER_BALANCE,
+        bounds,
+        "0x",
+      ],
+    });
+    assert.equal(viaSdk, direct);
+  });
+
+  it("encodeAddLiquidityWeightedSelfThisPayerCalldata matches viem", () => {
+    const viaSdk = sdk.encodeAddLiquidityWeightedSelfThisPayerCalldata({
+      pool,
+      salt,
+      weightDeltas: deltas,
+      maxAmountToken0: sdk.PAYER_BALANCE,
+      maxAmountToken1: 4n,
+      ...bounds,
+    });
+    const direct = encodeFunctionData({
+      abi: MetricOmmPoolLiquidityAdderAbi,
+      functionName: "addLiquidityWeightedThisPayer",
+      args: [
+        pool,
+        salt,
+        { binIdxs: [...deltas.binIdxs], shares: [...deltas.shares] },
+        sdk.PAYER_BALANCE,
+        4n,
+        bounds,
+        "0x",
+      ],
+    });
+    assert.equal(viaSdk, direct);
+  });
+
+  it("encodeAddLiquidityWeightedWithOwnerThisPayerCalldata matches viem", () => {
+    const viaSdk = sdk.encodeAddLiquidityWeightedWithOwnerThisPayerCalldata({
+      pool,
+      owner,
+      salt,
+      weightDeltas: deltas,
+      maxAmountToken0: 3n,
+      maxAmountToken1: sdk.PAYER_BALANCE,
+      ...bounds,
+    });
+    const direct = encodeFunctionData({
+      abi: MetricOmmPoolLiquidityAdderAbi,
+      functionName: "addLiquidityWeightedThisPayer",
+      args: [
+        pool,
+        owner,
+        salt,
+        { binIdxs: [...deltas.binIdxs], shares: [...deltas.shares] },
+        3n,
+        sdk.PAYER_BALANCE,
+        bounds,
+        "0x",
+      ],
+    });
+    assert.equal(viaSdk, direct);
+  });
 });

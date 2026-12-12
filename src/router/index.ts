@@ -16,6 +16,10 @@ export {
   encodeExactOutputSingleCalldata,
   prepareExactInputSingleCalldata,
   prepareExactOutputSingleCalldata,
+  encodeExactInputSingleThisPayerCalldata,
+  encodeExactOutputSingleThisPayerCalldata,
+  encodeExactInputThisPayerCalldata,
+  encodeExactOutputThisPayerCalldata,
 } from "./swap.js";
 
 export {
@@ -26,8 +30,12 @@ export {
 export {
   encodeMulticallCalldata,
   encodeRefundETHCalldata,
+  encodeWrapETHCalldata,
   encodeSweepTokenCalldata,
   encodeUnwrapWETH9Calldata,
+  encodePullCalldata,
+  encodeWrapERC4626Calldata,
+  encodeUnwrapERC4626Calldata,
 } from "../peripheryPayments/index.js";
 
 export {
@@ -40,6 +48,17 @@ export {
   prepareExactOutputSingleAndUnwrapCalldata,
   prepareExactOutputAndUnwrapCalldata,
 } from "./nativeSwap.js";
+
+export {
+  prepareExactInputSingleSwapCalldata,
+  prepareExactInputSwapCalldata,
+  prepareExactOutputSingleSwapCalldata,
+  prepareExactOutputSwapCalldata,
+  type SwapInputSettlement,
+  type SwapOutputSettlement,
+  type SwapSettlementFallback,
+  type PrepareSwapSettlementBase,
+} from "./swapSettlement.js";
 
 export { encodeSequenceCalldata } from "./sequence.js";
 export {

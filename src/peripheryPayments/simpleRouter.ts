@@ -21,6 +21,14 @@ export function encodeRefundETHCalldata(): Hex {
   });
 }
 
+/** `wrapETH()` — wraps all native ETH held by the periphery contract into WETH on the contract. */
+export function encodeWrapETHCalldata(): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "wrapETH",
+  });
+}
+
 /** `unwrapWETH9(amountMinimum, recipient)`. */
 export function encodeUnwrapWETH9Calldata(amountMinimum: bigint, recipient: Address): Hex {
   return encodeFunctionData({
@@ -40,5 +48,39 @@ export function encodeSweepTokenCalldata(
     abi: SIMPLE_ROUTER_ABI,
     functionName: "sweepToken",
     args: [token, amountMinimum, recipient],
+  });
+}
+
+/** `pull(token, amount)` — transfers `amount` of `token` from `msg.sender` to the periphery contract. */
+export function encodePullCalldata(token: Address, amount: bigint): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "pull",
+    args: [token, amount],
+  });
+}
+
+/**
+ * `wrapERC4626(vault, recipient)` — deposits the contract's entire balance of `vault.asset()` into
+ * `vault` (wrapping held native ETH first when `vault.asset() == WETH`), sending shares to `recipient`.
+ */
+export function encodeWrapERC4626Calldata(vault: Address, recipient: Address): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "wrapERC4626",
+    args: [vault, recipient],
+  });
+}
+
+/**
+ * `unwrapERC4626(vault, recipient)` — redeems the contract's entire balance of `vault` shares for
+ * `vault.asset()`, sending assets to `recipient`. Has no minimum-out check; redeem to the contract
+ * and follow with `sweepToken` (or `unwrapWETH9`) to enforce one.
+ */
+export function encodeUnwrapERC4626Calldata(vault: Address, recipient: Address): Hex {
+  return encodeFunctionData({
+    abi: SIMPLE_ROUTER_ABI,
+    functionName: "unwrapERC4626",
+    args: [vault, recipient],
   });
 }

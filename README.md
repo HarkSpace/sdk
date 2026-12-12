@@ -73,9 +73,9 @@ Every other task has a tested recipe in [HOW_TO.md](./HOW_TO.md):
 
 | Task | Recipe | Send to | Approve |
 | --- | --- | --- | --- |
-| Swap, multihop or with ETH | [Swaps](./HOW_TO.md#swaps) | `addresses.simpleRouter` | `tokenIn` on the router (paying in ETH: WETH, for any shortfall) |
+| Swap, multihop, ETH or ERC-4626 | [Swaps](./HOW_TO.md#swaps) | `addresses.simpleRouter` | `tokenIn` (or underlying `asset`) on the router (paying in ETH: WETH, for any shortfall) |
 | Quote without swapping | [Quotes](./HOW_TO.md#quotes) | read only | — |
-| Add liquidity | [Add liquidity](./HOW_TO.md#add-liquidity) | `addresses.liquidityAdder` | both pool tokens on the adder |
+| Add liquidity (ERC-20, ETH or ERC-4626) | [Add liquidity](./HOW_TO.md#add-liquidity) | `addresses.liquidityAdder` | both pool tokens (or underlying `asset`) on the adder |
 | Remove liquidity | [Remove liquidity](./HOW_TO.md#remove-liquidity) | the pool, from the position owner | nothing |
 | Create a pool | [Create a pool](./HOW_TO.md#create-a-pool) | `addresses.factory` | nothing |
 | Read pool state | [Read a pool](./HOW_TO.md#read-a-pool) | read only | — |
@@ -98,15 +98,17 @@ The protocol contracts have the same address on every chain:
 | -------- | ------- |
 | MetricOmmPoolFactory | `0x2a53833cc95548cf52c7b159110e22D3a9018f32` |
 | MetricOmmPoolDeployer | `0x2E0A99A2E352043d1CA489cF45bf7B511BCcC738` |
-| MetricOmmPoolLiquidityAdder | `0xfFc65b3bef0544B2dbFa40dEea02C61F60397958` |
-| MetricOmmPoolDataProvider | `0x9BB15FE2B214E37d19A6c59eE7B132e787FdfB2a` |
-| MetricOmmSimpleRouter | `0x02201E6f13c41506c7Bb635d7543F98826229aB7` |
-| ExternalSwapExecutor | `0x578C80DeC5D4Aa1F2879985e6e8d91Fc268e4AC2` |
-| MetricOmmSwapQuoter | `0x3B9ea79f482094323d06064E637a7F4528560fcb` |
+| MetricOmmPoolLiquidityAdder | `0x768587F812460B85adD52Ec6974Ca942E1fEF945` |
+| MetricOmmPoolLiquidityZap | `0xAAA7a405C7b357970361995C1061634e4df8E569` |
+| MetricOmmPoolDataProvider | `0x9831026ce8D3C797D629A34D3200195194861116` |
+| MetricOmmSimpleRouter | `0xfbE0C77E5Ac02bAd241fd430307478Eb91A8A92B` |
+| ExternalSwapExecutor | `0xBD083a5F73E4762a3F08C101661fFD236dE31227` |
+| MetricOmmSwapQuoter | `0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c` |
 | DepositAllowlistExtension | `0x65FBa4Ee8f50772aB384f19e5520DdA420B1B47D` |
 | SwapAllowlistExtension | `0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582` |
 | OracleValueStopLossExtension | `0xE4038fA09f0bB9963068afaF97BE0c045155090D` |
 | PriceVelocityGuardExtension | `0xEbc53e61078976118E384f110c262A263decB84B` |
+| BinShareCapExtension | `0x84fb7d80bD71766033D7a3BE5bDA6795E12800E9` |
 | ImmutableAppPoolHelper (not on Elysium) | `0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37` |
 | AnchoredProviderFactory (not on Elysium) | `0x68c719EfA61e067330cCBBA648BD1310E79e4399` |
 | ImmutableAppPoolHelper, legacy version 1 (existing pools; not on Elysium) | `0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` |
@@ -169,7 +171,7 @@ import {
 
 ## Contributing
 
-Built against metric-periphery `ac20306598840275ea7277527196a888e46dbab9` (Metric Core
+Built against metric-periphery `04138568c04e9b86e34da5432d3d4f8ceef425de` (Metric Core
 `d4d0e2a3a7d690fdfed9829239e5ec3d8c4c9575`).
 
 ```bash

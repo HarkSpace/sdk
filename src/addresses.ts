@@ -60,6 +60,8 @@ export interface ChainAddresses {
   poolDeployer: Address;
   /** MetricOmmPoolLiquidityAdder */
   liquidityAdder: Address;
+  /** MetricOmmPoolLiquidityZap (single- or dual-token zap into a weighted bin shape). */
+  liquidityZap: Address;
   /** MetricOmmPoolDataProvider (pool reads, swap depth, revert quotes). */
   dataProvider: Address;
   /** MetricOmmSimpleRouter (single- and multi-hop swaps). */
@@ -83,6 +85,7 @@ export interface ChainAddresses {
     swapAllowlistExtension: Address;
     oracleValueStopLossExtension: Address;
     priceVelocityGuardExtension: Address;
+    binShareCapExtension: Address;
   };
 }
 
@@ -100,11 +103,12 @@ const LEGACY_APP_VERSIONS = {
 const PROTOCOL_ADDRESSES = {
   factory: "0x2a53833cc95548cf52c7b159110e22D3a9018f32",
   poolDeployer: "0x2E0A99A2E352043d1CA489cF45bf7B511BCcC738",
-  liquidityAdder: "0xfFc65b3bef0544B2dbFa40dEea02C61F60397958",
-  dataProvider: "0x9BB15FE2B214E37d19A6c59eE7B132e787FdfB2a",
-  simpleRouter: "0x02201E6f13c41506c7Bb635d7543F98826229aB7",
-  externalSwapExecutor: "0x578C80DeC5D4Aa1F2879985e6e8d91Fc268e4AC2",
-  quoter: "0x3B9ea79f482094323d06064E637a7F4528560fcb",
+  liquidityAdder: "0x768587F812460B85adD52Ec6974Ca942E1fEF945",
+  liquidityZap: "0xAAA7a405C7b357970361995C1061634e4df8E569",
+  dataProvider: "0x9831026ce8D3C797D629A34D3200195194861116",
+  simpleRouter: "0xfbE0C77E5Ac02bAd241fd430307478Eb91A8A92B",
+  externalSwapExecutor: "0xBD083a5F73E4762a3F08C101661fFD236dE31227",
+  quoter: "0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c",
   immutableAppPoolHelper: "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37",
   anchoredProviderFactory: "0x68c719EfA61e067330cCBBA648BD1310E79e4399",
   legacyAppVersions: LEGACY_APP_VERSIONS,
@@ -113,6 +117,7 @@ const PROTOCOL_ADDRESSES = {
     swapAllowlistExtension: "0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582",
     oracleValueStopLossExtension: "0xE4038fA09f0bB9963068afaF97BE0c045155090D",
     priceVelocityGuardExtension: "0xEbc53e61078976118E384f110c262A263decB84B",
+    binShareCapExtension: "0x84fb7d80bD71766033D7a3BE5bDA6795E12800E9",
   },
 } as const satisfies Omit<ChainAddresses, "wrappedNative">;
 
