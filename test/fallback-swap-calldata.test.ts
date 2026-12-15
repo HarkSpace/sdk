@@ -270,4 +270,27 @@ describe("external swap fallback calldata", () => {
       });
     }
   }
+
+  it("prepends requireGas when options.minGas > 0n on fallback swap builders", () => {
+    const withMinGas = sdk.prepareExactInputSingleWithExternalSwapFallbackCalldata(
+      { ...common, ...single, ...input },
+      fallback,
+      { minGas: 600_000n },
+    );
+    const decoded = decode(withMinGas);
+    if (decoded.functionName !== "sequence") assert.fail("Expected sequence");
+    assert.equal(decoded.args[0].length, 3);
+    assert.equal(decoded.args[0][0]!.data, sdk.encodeRequireGasCalldata(600_000n));
+    assert.equal(decoded.args[0][0]!.onSuccess, sdk.OnStepSuccess.CONTINUE);
+    assert.equal(decoded.args[0][0]!.onFailure, sdk.OnStepFailure.REVERT);
+
+    const nativeMinGas = sdk.prepareExactOutputWithExternalSwapFallbackCalldata(
+      { ...common, ...path, ...output },
+      fallback,
+      { minGas: 750_000n },
+    );
+    const decodedOut = decode(nativeMinGas);
+    if (decodedOut.functionName !== "sequence") assert.fail("Expected sequence");
+    assert.equal(decodedOut.args[0][0]!.data, sdk.encodeRequireGasCalldata(750_000n));
+  });
 });

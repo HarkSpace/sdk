@@ -67,6 +67,7 @@ export {
   OracleValueStopLossExtensionAbi,
   BinShareCapExtensionAbi,
   OracleProviderAbi,
+  OracleErrorsAbi,
   ImmutableAppPoolHelperAbi,
 } from "./abis/index.js";
 
@@ -375,11 +376,23 @@ export {
 
 export {
   encodeSequenceCalldata,
+  encodeRequireGasCalldata,
   OnStepSuccess,
   OnStepFailure,
   StepStatus,
   type SequenceCall,
+  type EncodeSequenceOptions,
 } from "./router/sequence.js";
+export {
+  decodeMetricError,
+  parseSequenceStepFailedLogs,
+  type DecodedMetricError,
+  type DecodedSequenceStep,
+  type DecodeMetricErrorOptions,
+  type ParsedSequenceStepFailedLog,
+  type ParseSequenceStepFailedLogsOptions,
+  type SequenceStepFailedLogInput,
+} from "./errors.js";
 export {
   encodeExternalSwapCalldata,
   prepareExternalSwapCalldata,

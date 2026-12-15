@@ -26,7 +26,12 @@ import {
   encodeWrapERC4626Calldata,
   encodeWrapETHCalldata,
 } from "../peripheryPayments/index.js";
-import { encodeSequenceCalldata, OnStepFailure, OnStepSuccess } from "../router/sequence.js";
+import {
+  assertValidMinGas,
+  encodeSequenceCalldata,
+  OnStepFailure,
+  OnStepSuccess,
+} from "../router/sequence.js";
 import type { PoolLiquidityDelta } from "../types.js";
 import { prepareLiquidityCursorBounds } from "./cursorBounds.js";
 import {
@@ -187,12 +192,19 @@ export interface PrepareZapInOptions {
    * soft-fails instead of reverting the outer transaction. A `refundETH` step then runs whether
    * the zap succeeded or failed, so unspent `msg.value` is returned to `msg.sender`. Defaults to `false`.
    *
-   * **Pass the gas limit explicitly.** `eth_estimateGas` on this calldata can settle on a limit at
-   * which the zap runs out of gas and soft-fails, so the transaction succeeds with nothing
-   * deposited. Estimate the same options with `allowFailure: false` and the same `value` you will
-   * send, add a buffer (for example 25%), and send the `allowFailure: true` calldata with that `gas`.
+   * **Pass the gas limit explicitly or set `minGas`.** `eth_estimateGas` on this calldata can
+   * settle on a limit at which the zap runs out of gas and soft-fails, so the transaction succeeds
+   * with nothing deposited. Estimate the same options with `allowFailure: false` and the same
+   * `value` you will send and add a buffer (for example 25%). Pass that buffered value as `minGas`
+   * if a wallet may overwrite `gas` via `eth_estimateGas`, and leave extra headroom above `minGas`
+   * when setting `gas` explicitly so intrinsic tx and calldata gas are covered before `requireGas`.
    */
   allowFailure?: boolean;
+  /**
+   * Optional minimum `gasleft()` floor enforced via `Sequence.requireGas(minGas)` when
+   * `allowFailure` is `true`. Must be omitted (or `0n`) when `allowFailure` is `false`.
+   */
+  minGas?: bigint;
 }
 
 export interface EstimateZapSwapParams {
@@ -613,15 +625,18 @@ function appendThisPayerZapLegCalls(
  * with a zap that does not spend it would otherwise stay on the zap for the next caller. With no
  * ETH held the step is a no-op.
  */
-function wrapZapAllowFailure(zapCalldata: Hex): Hex {
-  return encodeSequenceCalldata([
-    { data: zapCalldata, onSuccess: OnStepSuccess.CONTINUE, onFailure: OnStepFailure.CONTINUE },
-    {
-      data: encodeRefundETHCalldata(),
-      onSuccess: OnStepSuccess.STOP,
-      onFailure: OnStepFailure.REVERT,
-    },
-  ]);
+function wrapZapAllowFailure(zapCalldata: Hex, minGas?: bigint): Hex {
+  return encodeSequenceCalldata(
+    [
+      { data: zapCalldata, onSuccess: OnStepSuccess.CONTINUE, onFailure: OnStepFailure.CONTINUE },
+      {
+        data: encodeRefundETHCalldata(),
+        onSuccess: OnStepSuccess.STOP,
+        onFailure: OnStepFailure.REVERT,
+      },
+    ],
+    { minGas },
+  );
 }
 
 /**
@@ -633,7 +648,9 @@ function wrapZapAllowFailure(zapCalldata: Hex): Hex {
  * swept or unwrapped to `refundRecipient`.
  *
  * When `allowFailure` is true, the outer calldata is wrapped in `sequence` so a failing zap
- * rolls back cleanly without reverting the transaction and refunds any `msg.value`.
+ * rolls back cleanly without reverting the transaction and refunds any `msg.value`, unless
+ * `minGas > 0n` is also provided—in which case the prepended `requireGas(minGas)` step
+ * hard-reverts with `InsufficientGas` if the call is under-gassed.
  */
 export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
   const {
@@ -645,7 +662,15 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     chainId,
     wrappedNative,
     allowFailure = false,
+    minGas,
   } = options;
+
+  if (minGas !== undefined) {
+    assertValidMinGas(minGas);
+    if (!allowFailure && minGas > 0n) {
+      throw new Error("minGas requires allowFailure: true in prepareZapInCalldata");
+    }
+  }
 
   const hasNativeLeg = isNativeLeg(token0) || isNativeLeg(token1);
   if (isNativeLeg(token0) && isNativeLeg(token1)) {
@@ -664,7 +689,7 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     const zapCalldata = hasNativeLeg
       ? prepareZapInSupportingNativePaymentCalldata(params)
       : encodeZapInCalldata(params);
-    return allowFailure ? wrapZapAllowFailure(zapCalldata) : zapCalldata;
+    return allowFailure ? wrapZapAllowFailure(zapCalldata, minGas) : zapCalldata;
   }
 
   if (!liquidityZap) {
@@ -713,7 +738,7 @@ export function prepareZapInCalldata(options: PrepareZapInOptions): Hex {
     encodeZapInThisPayerCalldata({ ...params, refundTo: liquidityZap }),
     ...cleanup,
   ]);
-  return allowFailure ? wrapZapAllowFailure(zapCalldata) : zapCalldata;
+  return allowFailure ? wrapZapAllowFailure(zapCalldata, minGas) : zapCalldata;
 }
 
 // ============ On-Chain Address Resolution & Simulation ============

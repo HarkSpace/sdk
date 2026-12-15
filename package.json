@@ -58,7 +58,7 @@
     "type": "git",
     "url": "https://github.com/Metricxyz/sdk.git"
   },
-  "metricPeripheryRef": "04138568c04e9b86e34da5432d3d4f8ceef425de",
+  "metricPeripheryRef": "5579f02aaac7e270ac00b503761c34d8bcda837b",
   "dependencies": {
     "viem": "^2.x"
   },

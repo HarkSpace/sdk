@@ -475,6 +475,80 @@ describe("composable zap settlement builders", () => {
     assert.equal(decodedNativeVault.args[0][1]!.data, sdk.encodeRefundETHCalldata());
     assert.equal(decodedNativeVault.args[0][1]!.onFailure, sdk.OnStepFailure.REVERT);
   });
+
+  it("threads minGas into requireGas step for direct, native, and ERC-4626 allowFailure sequences", () => {
+    const directParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
+    const directWithMinGas = sdk.prepareZapInCalldata({
+      params: directParams,
+      allowFailure: true,
+      minGas: 900_000n,
+    });
+    const decodedDirect = decodeFunctionData({
+      abi: MetricOmmPoolLiquidityZapAbi,
+      data: directWithMinGas,
+    });
+    assert.equal(decodedDirect.functionName, "sequence");
+    assert.equal(decodedDirect.args[0].length, 3);
+    assert.equal(decodedDirect.args[0][0]!.data, sdk.encodeRequireGasCalldata(900_000n));
+    assert.equal(decodedDirect.args[0][0]!.onSuccess, sdk.OnStepSuccess.CONTINUE);
+    assert.equal(decodedDirect.args[0][0]!.onFailure, sdk.OnStepFailure.REVERT);
+    assert.equal(decodedDirect.args[0][1]!.data, sdk.encodeZapInCalldata(directParams));
+    assert.equal(decodedDirect.args[0][1]!.onSuccess, sdk.OnStepSuccess.CONTINUE);
+    assert.equal(decodedDirect.args[0][1]!.onFailure, sdk.OnStepFailure.CONTINUE);
+    assert.equal(decodedDirect.args[0][2]!.data, sdk.encodeRefundETHCalldata());
+
+    const nativeWithMinGas = sdk.prepareZapInCalldata({
+      params: directParams,
+      token0: { kind: "native" },
+      allowFailure: true,
+      minGas: 1_200_000n,
+    });
+    const decodedNative = decodeFunctionData({
+      abi: MetricOmmPoolLiquidityZapAbi,
+      data: nativeWithMinGas,
+    });
+    assert.equal(decodedNative.args[0].length, 3);
+    assert.equal(decodedNative.args[0][0]!.data, sdk.encodeRequireGasCalldata(1_200_000n));
+    assert.equal(decodedNative.args[0][2]!.data, sdk.encodeRefundETHCalldata());
+
+    const erc4626WithMinGas = sdk.prepareZapInCalldata({
+      params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
+      liquidityZap: ZAP,
+      token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+      token1: { kind: "direct", token: USDC },
+      allowFailure: true,
+      minGas: 1_500_000n,
+    });
+    const decoded4626 = decodeFunctionData({
+      abi: MetricOmmPoolLiquidityZapAbi,
+      data: erc4626WithMinGas,
+    });
+    assert.equal(decoded4626.args[0].length, 3);
+    assert.equal(decoded4626.args[0][0]!.data, sdk.encodeRequireGasCalldata(1_500_000n));
+    assert.equal(decoded4626.args[0][2]!.data, sdk.encodeRefundETHCalldata());
+
+    assert.equal(
+      sdk.prepareZapInCalldata({ params: directParams, allowFailure: true, minGas: 0n }),
+      sdk.prepareZapInCalldata({ params: directParams, allowFailure: true }),
+    );
+    assert.equal(
+      sdk.prepareZapInCalldata({ params: directParams, allowFailure: false, minGas: 0n }),
+      sdk.encodeZapInCalldata(directParams),
+    );
+  });
+
+  it("rejects invalid minGas configurations in prepareZapInCalldata", () => {
+    const directParams = { ...baseParams, amount0In: 1_000n, amount1In: 0n };
+    assert.throws(
+      () => sdk.prepareZapInCalldata({ params: directParams, minGas: 500_000n }),
+      /requires allowFailure: true/,
+    );
+    assert.throws(
+      () => sdk.prepareZapInCalldata({ params: directParams, allowFailure: true, minGas: -1n }),
+      /non-negative/,
+    );
+    assert.throws(() => sdk.encodeRequireGasCalldata(-1n), /non-negative/);
+  });
 });
 
 describe("resolveLiquidityZapAddress", () => {

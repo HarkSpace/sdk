@@ -512,4 +512,72 @@ describe("MetricOmmPoolLiquidityZap E2E", () => {
     assert.equal(ethBefore - ethAfter, gasCost);
     assert.equal(await env.publicClient.getBalance({ address: zap.address }), 0n);
   });
+
+  it("allowFailure + minGas floors eth_estimateGas and emits full decoded SequenceStepFailed", async () => {
+    const { viem } = await network.connect("hardhat");
+    const [deployer, lp] = await viem.getWalletClients();
+    const env = await deployMetricTestEnv(viem, deployer);
+    const zap = await deployLinkedLiquidityZap(viem, env.factory.address, env.weth.address);
+
+    const pool = await createPoolViaFactory(env, deployer);
+    await seedPoolLiquidity(env, deployer, pool, env.token0.address, env.token1.address, 0n, {
+      deltas: STOP_LOSS_LIQUIDITY_DELTAS,
+    });
+
+    const amount0In = parseUnits("100", 18);
+    await env.token0.write.mint([lp.account.address, amount0In]);
+    await env.token0.write.approve([zap.address, amount0In], { account: lp.account });
+
+    const deadline = await getDeadline(env.publicClient);
+    const failingParams = await sdk.buildZapInParams({
+      publicClient: env.publicClient,
+      pool,
+      owner: lp.account.address,
+      bins: [-2, -1, 0, 1, 2],
+      amount0In,
+      amount1In: 0n,
+      minAmount0Deposited: sdk.MAX_UINT128,
+      maxOracleDistanceChangePercent: 5,
+      maxDeviationE6: 10_000,
+      deadline,
+      salt: 6n,
+      factoryAddress: env.factory.address,
+      dataProviderAddress: env.dataProvider.address,
+    });
+
+    const minGas = 1_200_000n;
+    const dataWithoutFloor = sdk.prepareZapInCalldata({
+      params: failingParams,
+      allowFailure: true,
+    });
+    const dataWithFloor = sdk.prepareZapInCalldata({
+      params: failingParams,
+      allowFailure: true,
+      minGas,
+    });
+
+    const estWithout = await env.publicClient.estimateGas({
+      account: lp.account.address,
+      to: zap.address,
+      data: dataWithoutFloor,
+    });
+    const estWith = await env.publicClient.estimateGas({
+      account: lp.account.address,
+      to: zap.address,
+      data: dataWithFloor,
+    });
+    assert.ok(estWithout < minGas, `expected soft-fail without floor (${estWithout}) < ${minGas}`);
+    assert.ok(estWith >= minGas, `expected estimateGas with floor (${estWith}) >= ${minGas}`);
+
+    const hash = await lp.sendTransaction({ to: zap.address, data: dataWithFloor, gas: estWith });
+    const receipt = await env.publicClient.waitForTransactionReceipt({ hash });
+    assert.equal(receipt.status, "success");
+
+    const parsed = sdk.parseSequenceStepFailedLogs(receipt.logs, { address: zap.address });
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0]!.stepIndex, 1);
+    assert.equal(parsed[0]!.decoded?.errorName, "InsufficientDeposit");
+    assert.equal(parsed[0]!.isEmptyRevert, false);
+    assert.equal(parsed[0]!.isLegacy, false);
+  });
 });

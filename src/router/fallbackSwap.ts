@@ -10,7 +10,7 @@ import {
 import { toExternalSwapParams } from "./paramTransforms.js";
 import type { Address, Hex } from "viem";
 import { encodeMulticallCalldata } from "../peripheryPayments/index.js";
-import { encodeSequenceCalldata } from "./sequence.js";
+import { encodeSequenceCalldata, type EncodeSequenceOptions } from "./sequence.js";
 import {
   encodeExternalSwapCalldata,
   prepareExternalSwapSupportingNativePaymentCalldata,
@@ -33,22 +33,27 @@ import {
   prepareExactOutputSingleAndUnwrapCalldata,
 } from "./nativeSwap.js";
 
-function encodeSwapFallback(primary: Hex, fallback: Hex): Hex {
-  return encodeSequenceCalldata([
-    { data: primary, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
-    { data: fallback, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.REVERT },
-  ]);
+function encodeSwapFallback(primary: Hex, fallback: Hex, options?: EncodeSequenceOptions): Hex {
+  return encodeSequenceCalldata(
+    [
+      { data: primary, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
+      { data: fallback, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.REVERT },
+    ],
+    options,
+  );
 }
 
 /** See {@link ExternalSwapFallback} for external swap requirements. */
 export function prepareExactInputWithExternalSwapFallbackCalldata(
   params: ExactInputParams,
   fallback: ExternalSwapFallback,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
     encodeMulticallCalldata([encodeExactInputCalldata(params)]),
     encodeMulticallCalldata([encodeExternalSwapCalldata(fallback.executor, externalParams)]),
+    options,
   );
 }
 
@@ -58,6 +63,7 @@ export function prepareExactInputSupportingNativePaymentWithExternalSwapFallback
   fallback: ExternalSwapFallback,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -68,6 +74,7 @@ export function prepareExactInputSupportingNativePaymentWithExternalSwapFallback
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 
@@ -78,6 +85,7 @@ export function prepareExactInputAndUnwrapWithExternalSwapFallbackCalldata(
   simpleRouter: Address,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -89,6 +97,7 @@ export function prepareExactInputAndUnwrapWithExternalSwapFallbackCalldata(
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 
@@ -96,11 +105,13 @@ export function prepareExactInputAndUnwrapWithExternalSwapFallbackCalldata(
 export function prepareExactInputSingleWithExternalSwapFallbackCalldata(
   params: ExactInputSingleParams,
   fallback: ExternalSwapFallback,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
     encodeMulticallCalldata([encodeExactInputSingleCalldata(params)]),
     encodeMulticallCalldata([encodeExternalSwapCalldata(fallback.executor, externalParams)]),
+    options,
   );
 }
 
@@ -110,6 +121,7 @@ export function prepareExactInputSingleSupportingNativePaymentWithExternalSwapFa
   fallback: ExternalSwapFallback,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -120,6 +132,7 @@ export function prepareExactInputSingleSupportingNativePaymentWithExternalSwapFa
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 
@@ -130,6 +143,7 @@ export function prepareExactInputSingleAndUnwrapWithExternalSwapFallbackCalldata
   simpleRouter: Address,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -141,6 +155,7 @@ export function prepareExactInputSingleAndUnwrapWithExternalSwapFallbackCalldata
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 
@@ -148,11 +163,13 @@ export function prepareExactInputSingleAndUnwrapWithExternalSwapFallbackCalldata
 export function prepareExactOutputWithExternalSwapFallbackCalldata(
   params: ExactOutputParams,
   fallback: ExternalSwapFallback,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
     encodeMulticallCalldata([encodeExactOutputCalldata(params)]),
     encodeMulticallCalldata([encodeExternalSwapCalldata(fallback.executor, externalParams)]),
+    options,
   );
 }
 
@@ -162,6 +179,7 @@ export function prepareExactOutputSupportingNativePaymentWithExternalSwapFallbac
   fallback: ExternalSwapFallback,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -172,6 +190,7 @@ export function prepareExactOutputSupportingNativePaymentWithExternalSwapFallbac
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 
@@ -182,6 +201,7 @@ export function prepareExactOutputAndUnwrapWithExternalSwapFallbackCalldata(
   simpleRouter: Address,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -193,6 +213,7 @@ export function prepareExactOutputAndUnwrapWithExternalSwapFallbackCalldata(
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 
@@ -200,11 +221,13 @@ export function prepareExactOutputAndUnwrapWithExternalSwapFallbackCalldata(
 export function prepareExactOutputSingleWithExternalSwapFallbackCalldata(
   params: ExactOutputSingleParams,
   fallback: ExternalSwapFallback,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
     encodeMulticallCalldata([encodeExactOutputSingleCalldata(params)]),
     encodeMulticallCalldata([encodeExternalSwapCalldata(fallback.executor, externalParams)]),
+    options,
   );
 }
 
@@ -214,6 +237,7 @@ export function prepareExactOutputSingleSupportingNativePaymentWithExternalSwapF
   fallback: ExternalSwapFallback,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -224,6 +248,7 @@ export function prepareExactOutputSingleSupportingNativePaymentWithExternalSwapF
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 
@@ -234,6 +259,7 @@ export function prepareExactOutputSingleAndUnwrapWithExternalSwapFallbackCalldat
   simpleRouter: Address,
   chainId: number | null,
   wrappedNative: Address | null,
+  options?: EncodeSequenceOptions,
 ): Hex {
   const externalParams = toExternalSwapParams(params, fallback);
   return encodeSwapFallback(
@@ -245,6 +271,7 @@ export function prepareExactOutputSingleAndUnwrapWithExternalSwapFallbackCalldat
       chainId,
       wrappedNative,
     ),
+    options,
   );
 }
 

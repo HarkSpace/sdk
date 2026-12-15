@@ -603,13 +603,14 @@ const hash = await walletClient.sendTransaction({
 transaction; the caller's tokens stay with the caller. A `refundETH` step runs after the zap whether
 it succeeded or failed, so unspent ETH always comes back to `msg.sender`.
 
-> **Set the gas limit yourself.** Do not let the wallet or `eth_estimateGas` estimate the
-> `allowFailure: true` calldata. Estimation searches for the lowest gas at which the transaction
-> succeeds, and a soft-failing zap "succeeds" even when it runs out of gas and deposits nothing.
-> Estimate the same zap built with `allowFailure: false` (which reverts instead of soft-failing),
-> add a buffer, and pass that limit as `gas` when you send the `allowFailure: true` calldata. For a
-> zap with a native leg, estimate with the same `value` you will send: without it the strict zap
-> reverts or takes a different path, and the estimate does not match the real call.
+> **Set the gas limit yourself (and pass `minGas` for wallets that re-estimate).** Estimation
+> searches for the lowest gas at which the transaction succeeds, and a soft-failing zap "succeeds"
+> even when it runs out of gas and deposits nothing. Estimate the same zap built with
+> `allowFailure: false` (which reverts instead of soft-failing) using the same `value` you will
+> send, add a buffer, and pass that limit as `gas`. On upgraded zap contracts, also pass `minGas` to
+> `prepareZapInCalldata({ ..., allowFailure: true, minGas })` so the prepended
+> `Sequence.requireGas(minGas)` step forces wallet `eth_estimateGas` calls to floor at `minGas`
+> without consuming unused gas on-chain.
 
 ```typescript
 // `value` is the ETH for a native leg, or 0n; use the same value for both calls.
@@ -619,15 +620,19 @@ const strictGas = await publicClient.estimateGas({
   data: prepareZapInCalldata({ ...options, allowFailure: false }),
   value,
 });
+const minGas = (strictGas * 5n) / 4n;
 const hash = await walletClient.sendTransaction({
   to: liquidityZap,
-  data: prepareZapInCalldata({ ...options, allowFailure: true }),
+  data: prepareZapInCalldata({ ...options, allowFailure: true, minGas }),
   value,
-  gas: (strictGas * 5n) / 4n,
+  // Leave headroom above `minGas` for intrinsic tx and calldata gas before `requireGas` runs
+  // (wallets that overwrite `gas` via `eth_estimateGas` include that overhead automatically).
+  gas: minGas + 100_000n,
 });
 ```
 
-Check the `ZapIn` event in the receipt to tell a deposit from a soft failure.
+Check the `ZapIn` event in the receipt to tell a deposit from a soft failure, and pass
+`receipt.logs` to `parseSequenceStepFailedLogs` to decode the soft-failure reason.
 
 ## Remove liquidity
 
@@ -851,9 +856,9 @@ Every swap helper has a fallback form named
 
 | Form | Arguments |
 | --- | --- |
-| plain | `(params, fallback)` |
-| `SupportingNativePayment` | `(params, fallback, chainId, wrappedNative)` |
-| `AndUnwrap` | `(params, fallback, simpleRouter, chainId, wrappedNative)` |
+| plain | `(params, fallback, options?)` |
+| `SupportingNativePayment` | `(params, fallback, chainId, wrappedNative, options?)` |
+| `AndUnwrap` | `(params, fallback, simpleRouter, chainId, wrappedNative, options?)` |
 
 A standalone external swap, without a Metric pool, that unwraps its WETH output to ETH. Needs:
 `chainId` and `params` (`ExternalSwapParams`: `tokenIn`, `tokenOut` = WETH, `amountInMaximum`,
@@ -909,19 +914,24 @@ Unknown chain IDs throw, even with an explicit address. Comparisons ignore lette
 
 ### External swap internals
 
-The fallback helpers encode a router `sequence` of two multicalls. If the primary swap succeeds,
+The fallback helpers encode a router `sequence` of two swap multicalls (three steps when `{ minGas }` with `minGas > 0n` prepends a `requireGas(minGas)` guard). If the primary swap succeeds,
 execution stops. If it fails, its multicall is rolled back and the external swap runs. If both
-fail, the transaction reverts with `SequenceFailed(results, statuses)`: `results[0]` is the
-primary error and `results[1]` the fallback error, each decoded with the ABI of the contract that
-raised it. An expired deadline fails both branches with `TransactionExpired` before any external
-call.
+fail (or `requireGas` fails), the transaction reverts with `SequenceFailed(results, statuses)`: pass
+the revert payload to `decodeMetricError(data)` to decode every failed step in `sequenceSteps` plus
+nested `PriceProviderFailed` / `WrappedError` payloads. For soft-failing steps,
+`parseSequenceStepFailedLogs(receipt.logs)` decodes 4-arg (and legacy 3-arg) `SequenceStepFailed`
+logs and flags empty reverts (`0x` or legacy `Errors.FailedCall()`) with `isEmptyRevert: true`. An
+expired deadline fails both branches with `TransactionExpired` before any external call.
 
 `statuses` (also returned on success) uses `StepStatus`: `NOT_EXECUTED = 0`, `SUCCESS = 1`,
-`FAILURE = 2`. Primary success is `[1, 0]`, fallback success `[2, 1]`, both failing `[2, 2]`.
+`FAILURE = 2`. Without `minGas`, primary success is `[1, 0]`, fallback success `[2, 1]`, both
+failing `[2, 2]`; when `{ minGas }` (`> 0n`) prepends `requireGas` at step `0`, those indices
+shift right by `1` (`[1, 1, 0]`, `[1, 2, 1]`, `[1, 2, 2]`, or `[2, 0, 0]` on `InsufficientGas`).
 Unexecuted steps have result `"0x"`, and each result is capped at 4,096 bytes.
 
-For custom sequences, `encodeSequenceCalldata` and the `OnStepSuccess` / `OnStepFailure` enums are
-exported. `encodeExternalSwapCalldata(executor, params, payerIsRouter = false, refundAsNative =
+For custom sequences, `encodeSequenceCalldata(calls, { minGas })`, `encodeRequireGasCalldata`, and
+the `OnStepSuccess` / `OnStepFailure` enums are exported (passing `minGas > 0n` prepends a
+hard-reverting `requireGas(minGas)` step so wallet `eth_estimateGas` floors at `minGas`). `encodeExternalSwapCalldata(executor, params, payerIsRouter = false, refundAsNative =
 false)`, also exported as `prepareExternalSwapCalldata`, temporarily funds `amountInMaximum` from
 the caller and returns the unused input, so the caller only spends what the swap consumed:
 

@@ -12,7 +12,7 @@ import {
 } from "../peripheryPayments/index.js";
 import { encodeExternalSwapCalldata } from "./externalSwap.js";
 import { toExternalSwapParams } from "./paramTransforms.js";
-import { encodeSequenceCalldata } from "./sequence.js";
+import { assertValidMinGas, encodeSequenceCalldata } from "./sequence.js";
 import {
   encodeExactInputCalldata,
   encodeExactInputSingleCalldata,
@@ -145,6 +145,11 @@ export interface PrepareSwapSettlementBase<TParams> {
   wrappedNative?: Address | null;
   /** Optional external-swap fallback executed in a `sequence` if the primary swap reverts. */
   fallback?: SwapSettlementFallback;
+  /**
+   * Optional minimum `gasleft()` floor enforced via `Sequence.requireGas(minGas)`.
+   * When `minGas > 0n`, wraps both fallback and primary-only swaps in `sequence`.
+   */
+  minGas?: bigint;
 }
 
 const DIRECT_INPUT: SwapInputSettlement = { kind: "direct" };
@@ -596,6 +601,7 @@ function prepareSwapWithSettlement(args: {
   wrappedNative: Address | null;
   encodePrimarySwap: (useThisPayer: boolean, swapRecipient: Address) => Hex;
   fallback?: SwapSettlementFallback;
+  minGas?: bigint;
   baseExternalParams?: ExternalSwapParams;
 }): Hex {
   const {
@@ -611,9 +617,13 @@ function prepareSwapWithSettlement(args: {
     wrappedNative,
     encodePrimarySwap,
     fallback,
+    minGas,
     baseExternalParams,
   } = args;
 
+  if (minGas !== undefined) {
+    assertValidMinGas(minGas);
+  }
   if (isNativeFamily(input.kind) && isNativeFamily(output.kind)) {
     throw new Error("Cannot use native ETH settlement for both swap input and output");
   }
@@ -643,15 +653,25 @@ function prepareSwapWithSettlement(args: {
   // router's whole balance, so when the output vault's underlying is the input vault share token
   // the unspent input would otherwise be swept to the output recipient and counted toward its minimum.
   const calls = [...prefix, coreCall, ...cleanup, ...outputSuffix];
-  if (calls.length === 1 && !fallback) {
+  const enforceMinGas = minGas !== undefined && minGas > 0n;
+  if (!fallback && calls.length === 1 && !enforceMinGas) {
     return calls[0]!;
   }
-  const settledCalls = withTrailingEthRefund(calls);
+  const primaryMulticall = encodeMulticallCalldata(withTrailingEthRefund(calls));
   if (!fallback) {
-    return encodeMulticallCalldata(settledCalls);
+    return enforceMinGas
+      ? encodeSequenceCalldata(
+          [
+            {
+              data: primaryMulticall,
+              onSuccess: OnStepSuccess.STOP,
+              onFailure: OnStepFailure.REVERT,
+            },
+          ],
+          { minGas },
+        )
+      : primaryMulticall;
   }
-
-  const primaryMulticall = encodeMulticallCalldata(settledCalls);
   const fallbackMulticall = buildFallbackMulticall(
     baseExternalParams!,
     fallback,
@@ -666,10 +686,13 @@ function prepareSwapWithSettlement(args: {
     wrappedNative,
   );
 
-  return encodeSequenceCalldata([
-    { data: primaryMulticall, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
-    { data: fallbackMulticall, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.REVERT },
-  ]);
+  return encodeSequenceCalldata(
+    [
+      { data: primaryMulticall, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
+      { data: fallbackMulticall, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.REVERT },
+    ],
+    { minGas },
+  );
 }
 
 /**
@@ -688,6 +711,7 @@ export function prepareExactInputSingleSwapCalldata(
     chainId = null,
     wrappedNative = null,
     fallback,
+    minGas,
   } = options;
 
   return prepareSwapWithSettlement({
@@ -702,6 +726,7 @@ export function prepareExactInputSingleSwapCalldata(
     chainId,
     wrappedNative,
     fallback,
+    minGas,
     baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
     encodePrimarySwap: (useThisPayer, swapRecipient) =>
       useThisPayer
@@ -730,6 +755,7 @@ export function prepareExactInputSwapCalldata(
     chainId = null,
     wrappedNative = null,
     fallback,
+    minGas,
   } = options;
 
   const poolTokenIn = params.tokens[0];
@@ -750,6 +776,7 @@ export function prepareExactInputSwapCalldata(
     chainId,
     wrappedNative,
     fallback,
+    minGas,
     baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
     encodePrimarySwap: (useThisPayer, swapRecipient) =>
       useThisPayer
@@ -778,6 +805,7 @@ export function prepareExactOutputSingleSwapCalldata(
     chainId = null,
     wrappedNative = null,
     fallback,
+    minGas,
   } = options;
 
   return prepareSwapWithSettlement({
@@ -792,6 +820,7 @@ export function prepareExactOutputSingleSwapCalldata(
     chainId,
     wrappedNative,
     fallback,
+    minGas,
     baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
     encodePrimarySwap: (useThisPayer, swapRecipient) =>
       useThisPayer
@@ -816,6 +845,7 @@ export function prepareExactOutputSwapCalldata(
     chainId = null,
     wrappedNative = null,
     fallback,
+    minGas,
   } = options;
 
   const poolTokenIn = params.tokens[0];
@@ -836,6 +866,7 @@ export function prepareExactOutputSwapCalldata(
     chainId,
     wrappedNative,
     fallback,
+    minGas,
     baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
     encodePrimarySwap: (useThisPayer, swapRecipient) =>
       useThisPayer

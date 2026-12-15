@@ -60,7 +60,11 @@ export {
   type PrepareSwapSettlementBase,
 } from "./swapSettlement.js";
 
-export { encodeSequenceCalldata } from "./sequence.js";
+export {
+  encodeSequenceCalldata,
+  encodeRequireGasCalldata,
+  type EncodeSequenceOptions,
+} from "./sequence.js";
 export {
   encodeExternalSwapCalldata,
   prepareExternalSwapCalldata,

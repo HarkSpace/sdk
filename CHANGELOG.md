@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`Sequence.requireGas` encoding (`minGas`)** — `encodeRequireGasCalldata(minGas)`, `EncodeSequenceOptions`, and optional `minGas?: bigint` on `encodeSequenceCalldata`, `prepareZapInCalldata` (requires `allowFailure: true`), `prepareExact{Input,Output}{Single,}SwapCalldata` (both primary-only and fallback swaps), and all `prepareExact*WithExternalSwapFallbackCalldata` builders. Passing `minGas > 0n` prepends a hard-reverting `requireGas(minGas)` step so wallet `eth_estimateGas` floors at `minGas` without charging unused gas on-chain (requires upgraded `MetricOmmPoolLiquidityZap` / `MetricOmmSimpleRouter` contracts).
+- **Recursive error and `SequenceStepFailed` log decoding** — `decodeMetricError(data, options?)` (handles `0x`, legacy `Errors.FailedCall()`, standard `Error(string)` / `Panic(uint256)`, Metric protocol/extension/executor/OpenZeppelin errors, and `OracleErrorsAbi`, recursively unwrapping `PriceProviderFailed`, `WrappedError`, and `SequenceFailed`) and `parseSequenceStepFailedLogs(logs, options?)` (decodes 4-arg `SequenceStepFailed` logs with selector lookup fallback for 4,096-byte truncated payloads, plus legacy 3-arg `bytes4` logs by default via `includeLegacy: true`).
+- **`OracleErrorsAbi`** — curated ABI for `oracle-contracts` custom errors and compiled OpenZeppelin errors, exported from both the package root and `/abis`.
+
+### Changed
+
+- **Synced periphery ABIs & ref** — pinned `metricPeripheryRef` to `5579f02aaac7e270ac00b503761c34d8bcda837b` and updated `MetricOmmPoolLiquidityZapAbi`, `MetricOmmSimpleRouterAbi`, and `MetricOmmPoolLiquidityAdderAbi` for `requireGas(uint256)`, `InsufficientGas(uint256,uint256)`, 4-arg `SequenceStepFailed(address indexed caller, uint256 index, bytes4 selector, bytes reason)`, and raw-bubbling `Multicall` (dropping `Errors.FailedCall()`).
+- **Primary-only swaps with `minGas`** — when `minGas > 0n` wraps a single-call primary-only swap in `sequence`, the swap is wrapped in `multicall` with a trailing `refundETH` so stray `msg.value` is still returned.
+- **Docs** — updated `HOW_TO.md` (soft-failing zap `minGas` guidance, trailing `options?` on fallback swap helpers, shifted `StepStatus` indices when `minGas > 0n`, and `decodeMetricError` / `parseSequenceStepFailedLogs`) and `README.md` (`OracleErrorsAbi`).
+
 ## [0.9.0] - 2026-12-12
 
 ### Breaking changes

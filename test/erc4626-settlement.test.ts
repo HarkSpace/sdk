@@ -552,6 +552,66 @@ describe("composable swap settlement builders", () => {
     assert.equal(extParams.amountInMaximum, 1_500n);
     assert.equal(extParams.amountOutMinimum, 750n);
   });
+
+  it("supports minGas on both fallback and primary-only swap sequences", () => {
+    const withFallback = sdk.prepareExactInputSingleSwapCalldata({
+      params: baseExactInSingle,
+      simpleRouter: ROUTER,
+      input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_234n },
+      output: { kind: "erc4626Asset", asset: ASSET_B, amountOutMinimum: 850n },
+      fallback: {
+        executor: EXECUTOR,
+        externalRouter: EXT_ROUTER,
+        externalRouterCalldata: "0x1234",
+      },
+      minGas: 750_000n,
+    });
+    const seqFallback = decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data: withFallback });
+    assert.equal(seqFallback.functionName, "sequence");
+    const fallbackCalls = seqFallback.args[0] as readonly {
+      data: Hex;
+      onSuccess: number;
+      onFailure: number;
+    }[];
+    assert.equal(fallbackCalls.length, 3);
+    assert.equal(fallbackCalls[0]!.data, sdk.encodeRequireGasCalldata(750_000n));
+    assert.equal(fallbackCalls[0]!.onSuccess, sdk.OnStepSuccess.CONTINUE);
+    assert.equal(fallbackCalls[0]!.onFailure, sdk.OnStepFailure.REVERT);
+
+    const primaryOnly = sdk.prepareExactInputSingleSwapCalldata({
+      params: baseExactInSingle,
+      minGas: 500_000n,
+    });
+    const seqPrimary = decodeFunctionData({ abi: MetricOmmSimpleRouterAbi, data: primaryOnly });
+    assert.equal(seqPrimary.functionName, "sequence");
+    const primaryCalls = seqPrimary.args[0] as readonly {
+      data: Hex;
+      onSuccess: number;
+      onFailure: number;
+    }[];
+    assert.equal(primaryCalls.length, 2);
+    assert.equal(primaryCalls[0]!.data, sdk.encodeRequireGasCalldata(500_000n));
+    assert.equal(primaryCalls[0]!.onSuccess, sdk.OnStepSuccess.CONTINUE);
+    assert.equal(primaryCalls[0]!.onFailure, sdk.OnStepFailure.REVERT);
+    assert.equal(
+      primaryCalls[1]!.data,
+      sdk.encodeMulticallCalldata([
+        sdk.encodeExactInputSingleCalldata(baseExactInSingle),
+        sdk.encodeRefundETHCalldata(),
+      ]),
+    );
+    assert.equal(primaryCalls[1]!.onSuccess, sdk.OnStepSuccess.STOP);
+    assert.equal(primaryCalls[1]!.onFailure, sdk.OnStepFailure.REVERT);
+
+    assert.equal(
+      sdk.prepareExactInputSingleSwapCalldata({ params: baseExactInSingle, minGas: 0n }),
+      sdk.encodeExactInputSingleCalldata(baseExactInSingle),
+    );
+    assert.throws(
+      () => sdk.prepareExactInputSingleSwapCalldata({ params: baseExactInSingle, minGas: -1n }),
+      /non-negative/,
+    );
+  });
 });
 
 describe("swap settlement fallback precedence and validation", () => {

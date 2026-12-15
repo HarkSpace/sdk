@@ -18,17 +18,6 @@ export const MetricOmmPoolLiquidityAdderAbi = [
   {
     inputs: [
       {
-        internalType: "address",
-        name: "target",
-        type: "address",
-      },
-    ],
-    name: "AddressEmptyCode",
-    type: "error",
-  },
-  {
-    inputs: [
-      {
         internalType: "int16",
         name: "curBinIdx",
         type: "int16",
@@ -75,11 +64,6 @@ export const MetricOmmPoolLiquidityAdderAbi = [
   {
     inputs: [],
     name: "EmptyLiquidityDelta",
-    type: "error",
-  },
-  {
-    inputs: [],
-    name: "FailedCall",
     type: "error",
   },
   {

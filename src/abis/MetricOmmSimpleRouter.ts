@@ -18,17 +18,6 @@ export const MetricOmmSimpleRouterAbi = [
   {
     inputs: [
       {
-        internalType: "address",
-        name: "target",
-        type: "address",
-      },
-    ],
-    name: "AddressEmptyCode",
-    type: "error",
-  },
-  {
-    inputs: [
-      {
         internalType: "uint256",
         name: "amount",
         type: "uint256",
@@ -106,11 +95,6 @@ export const MetricOmmSimpleRouterAbi = [
     type: "error",
   },
   {
-    inputs: [],
-    name: "FailedCall",
-    type: "error",
-  },
-  {
     inputs: [
       {
         internalType: "uint256",
@@ -124,6 +108,22 @@ export const MetricOmmSimpleRouterAbi = [
       },
     ],
     name: "InputTooHigh",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "available",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "required",
+        type: "uint256",
+      },
+    ],
+    name: "InsufficientGas",
     type: "error",
   },
   {
@@ -451,8 +451,14 @@ export const MetricOmmSimpleRouterAbi = [
       {
         indexed: false,
         internalType: "bytes4",
-        name: "reason",
+        name: "selector",
         type: "bytes4",
+      },
+      {
+        indexed: false,
+        internalType: "bytes",
+        name: "reason",
+        type: "bytes",
       },
     ],
     name: "SequenceStepFailed",
@@ -1130,6 +1136,19 @@ export const MetricOmmSimpleRouterAbi = [
   {
     inputs: [],
     name: "refundETH",
+    outputs: [],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "minGas",
+        type: "uint256",
+      },
+    ],
+    name: "requireGas",
     outputs: [],
     stateMutability: "payable",
     type: "function",

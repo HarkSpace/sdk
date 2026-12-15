@@ -16,17 +16,6 @@ export const MetricOmmPoolLiquidityZapAbi = [
     type: "constructor",
   },
   {
-    inputs: [
-      {
-        internalType: "address",
-        name: "target",
-        type: "address",
-      },
-    ],
-    name: "AddressEmptyCode",
-    type: "error",
-  },
-  {
     inputs: [],
     name: "AmountTooLarge",
     type: "error",
@@ -115,11 +104,6 @@ export const MetricOmmPoolLiquidityZapAbi = [
     type: "error",
   },
   {
-    inputs: [],
-    name: "FailedCall",
-    type: "error",
-  },
-  {
     inputs: [
       {
         internalType: "uint256",
@@ -143,6 +127,22 @@ export const MetricOmmPoolLiquidityZapAbi = [
       },
     ],
     name: "InsufficientDeposit",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "available",
+        type: "uint256",
+      },
+      {
+        internalType: "uint256",
+        name: "required",
+        type: "uint256",
+      },
+    ],
+    name: "InsufficientGas",
     type: "error",
   },
   {
@@ -431,8 +431,14 @@ export const MetricOmmPoolLiquidityZapAbi = [
       {
         indexed: false,
         internalType: "bytes4",
-        name: "reason",
+        name: "selector",
         type: "bytes4",
+      },
+      {
+        indexed: false,
+        internalType: "bytes",
+        name: "reason",
+        type: "bytes",
       },
     ],
     name: "SequenceStepFailed",
@@ -756,6 +762,19 @@ export const MetricOmmPoolLiquidityZapAbi = [
   {
     inputs: [],
     name: "refundETH",
+    outputs: [],
+    stateMutability: "payable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "minGas",
+        type: "uint256",
+      },
+    ],
+    name: "requireGas",
     outputs: [],
     stateMutability: "payable",
     type: "function",

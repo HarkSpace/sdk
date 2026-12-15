@@ -149,8 +149,8 @@ Get prices and quotes for these pools from the Metric API.
 
 ## ABIs
 
-Import ABIs from the `/abis` subpath. `MetricOmmPoolFactoryAbi`, `ImmutableAppPoolHelperAbi` and
-`PriceProviderAbi` are there too.
+Import ABIs from the `/abis` subpath. `MetricOmmPoolFactoryAbi`, `ImmutableAppPoolHelperAbi`,
+`PriceProviderAbi` and `OracleErrorsAbi` are there too.
 
 <!-- snippet: examples/imports.ts#abis -->
 ```typescript
@@ -171,7 +171,7 @@ import {
 
 ## Contributing
 
-Built against metric-periphery `04138568c04e9b86e34da5432d3d4f8ceef425de` (Metric Core
+Built against metric-periphery `5579f02aaac7e270ac00b503761c34d8bcda837b` (Metric Core
 `d4d0e2a3a7d690fdfed9829239e5ec3d8c4c9575`).
 
 ```bash
