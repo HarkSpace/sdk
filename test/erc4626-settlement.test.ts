@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { decodeFunctionData, encodeFunctionData, getAddress, type Hex } from "viem";
+import { decodeFunctionData, encodeFunctionData, getAddress, type Address, type Hex } from "viem";
 import { MetricOmmPoolLiquidityAdderAbi, MetricOmmSimpleRouterAbi } from "../src/abis/index.js";
 import * as sdk from "../src/index.js";
 
@@ -679,7 +679,7 @@ describe("swap settlement fallback precedence and validation", () => {
           input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_000n },
           output: { kind: "erc4626Asset", asset: ASSET_A, amountOutMinimum: 1n },
         }),
-      /same token/,
+      /tokenOut appears in the input vault chain/,
     );
   });
 
@@ -778,7 +778,141 @@ describe("swap settlement fallback precedence and validation", () => {
           input: { kind: "nativeErc4626Asset", vaults: [WETH_VAULT, VAULT_B] },
           output: { kind: "erc4626Asset", asset: ASSET_A, amountOutMinimum: 1n },
         }),
-      /same token/,
+      /tokenOut appears in the input vault chain/,
+    );
+  });
+
+  it("rejects removed fallback.tokenIn and fallback.tokenOut keys at runtime", () => {
+    const baseFallback = {
+      executor: EXECUTOR,
+      externalRouter: EXT_ROUTER,
+      externalRouterCalldata: "0x1234" as Hex,
+    };
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...exactIn, tokenIn: VAULT_A, tokenOut: USDC },
+          simpleRouter: ROUTER,
+          input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_000n },
+          fallback: {
+            ...baseFallback,
+            tokenIn: USDC,
+          } as unknown as sdk.SwapSettlementFallback,
+        }),
+      /fallback\.tokenIn and fallback\.tokenOut were removed/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...exactIn, tokenIn: USDC, tokenOut: VAULT_A },
+          simpleRouter: ROUTER,
+          output: { kind: "erc4626Asset", asset: ASSET_A, amountOutMinimum: 100n },
+          fallback: {
+            ...baseFallback,
+            tokenOut: WETH,
+          } as unknown as sdk.SwapSettlementFallback,
+        }),
+      /fallback\.tokenIn and fallback\.tokenOut were removed/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...exactIn, tokenIn: VAULT_A, tokenOut: USDC },
+          simpleRouter: ROUTER,
+          input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_000n },
+          fallback: {
+            ...baseFallback,
+            tradesVaultShares: true,
+            amountInMaximum: 900n,
+            tokenIn: null,
+          } as unknown as sdk.SwapSettlementFallback,
+        }),
+      /fallback\.tokenIn and fallback\.tokenOut were removed/,
+    );
+  });
+
+  it("rejects params.recipient or refundRecipient equal to simpleRouter", () => {
+    const routerLower = ROUTER.toLowerCase() as Address;
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...exactIn, recipient: routerLower },
+          simpleRouter: ROUTER,
+        }),
+      /params\.recipient cannot be the simpleRouter contract/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...exactIn, tokenIn: VAULT_A, tokenOut: USDC },
+          simpleRouter: ROUTER,
+          input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_000n },
+          refundRecipient: routerLower,
+        }),
+      /refundRecipient cannot be the simpleRouter contract/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactOutputSingleSwapCalldata({
+          params: {
+            pool: POOL,
+            tokenIn: VAULT_A,
+            tokenOut: USDC,
+            zeroForOne: true,
+            amountOut: 500n,
+            amountInMaximum: 1_000n,
+            recipient: ROUTER,
+            deadline: 999n,
+            priceLimitX64: 0n,
+          },
+          simpleRouter: ROUTER,
+          input: { kind: "erc4626Asset", asset: ASSET_A, amount: 1_000n },
+        }),
+      /params\.recipient cannot be the simpleRouter contract/,
+    );
+  });
+
+  it("accepts plain Address[] variables for vaults and rejects empty arrays at runtime", () => {
+    const vaultChain: Address[] = [WETH_VAULT, VAULT_B];
+    const emptyChain: Address[] = [];
+
+    const inSteps = decodeRouterMulticall(
+      sdk.prepareExactInputSingleSwapCalldata({
+        params: { ...exactIn, tokenIn: VAULT_B, tokenOut: USDC },
+        simpleRouter: ROUTER,
+        input: { kind: "nativeErc4626Asset", vaults: vaultChain },
+        wrappedNative: WETH,
+      }),
+    );
+    assert.equal(inSteps[0]!.functionName, "wrapERC4626");
+
+    const outSteps = decodeRouterMulticall(
+      sdk.prepareExactInputSingleSwapCalldata({
+        params: { ...exactIn, tokenIn: USDC, tokenOut: VAULT_B },
+        simpleRouter: ROUTER,
+        output: { kind: "nativeErc4626Asset", vaults: vaultChain, amountOutMinimum: 1n },
+        wrappedNative: WETH,
+      }),
+    );
+    assert.equal(outSteps[1]!.functionName, "unwrapERC4626");
+
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...exactIn, tokenIn: VAULT_B, tokenOut: USDC },
+          simpleRouter: ROUTER,
+          input: { kind: "nativeErc4626Asset", vaults: emptyChain },
+        }),
+      /input\.vaults must contain at least one vault/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareExactInputSingleSwapCalldata({
+          params: { ...exactIn, tokenIn: USDC, tokenOut: VAULT_B },
+          simpleRouter: ROUTER,
+          output: { kind: "nativeErc4626Asset", vaults: emptyChain, amountOutMinimum: 1n },
+        }),
+      /output\.vaults must contain at least one vault/,
     );
   });
 });
@@ -800,6 +934,32 @@ describe("composable liquidity-add settlement builders", () => {
     maxAmountToken1: sdk.PAYER_BALANCE,
     ...sdk.UNCONSTRAINED_LIQUIDITY_CURSOR_BOUNDS,
   };
+
+  it("accepts plain Address[] variables for vaults and rejects empty arrays at runtime", () => {
+    const liquidityChain: Address[] = [VAULT_A, VAULT_B];
+    const emptyChain: Address[] = [];
+
+    const liquiditySteps = decodeAdderMulticall(
+      sdk.prepareAddLiquidityExactSharesCalldata({
+        params: { ...exactParams, maxAmountToken0: sdk.PAYER_BALANCE, owner: OWNER },
+        liquidityAdder: ADDER,
+        token0: { kind: "erc4626Asset", asset: ASSET_A, vaults: liquidityChain, amount: 1_000n },
+        token1: { kind: "direct", token: USDC },
+      }),
+    );
+    assert.equal(liquiditySteps[1]!.functionName, "wrapERC4626");
+
+    assert.throws(
+      () =>
+        sdk.prepareAddLiquidityExactSharesCalldata({
+          params: { ...exactParams, maxAmountToken0: sdk.PAYER_BALANCE, owner: OWNER },
+          liquidityAdder: ADDER,
+          token0: { kind: "erc4626Asset", asset: ASSET_A, vaults: emptyChain, amount: 1_000n },
+          token1: { kind: "direct", token: USDC },
+        }),
+      /token0\.vaults must contain at least one vault/,
+    );
+  });
 
   it("direct + direct emits single direct call for self and with-owner", () => {
     assert.equal(

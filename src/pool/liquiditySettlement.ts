@@ -39,7 +39,7 @@ type VaultTarget =
        * Ordered ERC-4626 vault chain from innermost to outermost (`vaults[0]` wraps `asset` or WETH;
        * `vaults[vaults.length - 1]` is the pool's token0 or token1).
        */
-      vaults: readonly [Address, ...Address[]];
+      vaults: readonly Address[];
     };
 
 /**
@@ -133,6 +133,7 @@ function isVaultLeg(leg: LiquidityLegSettlement): leg is VaultLegSettlement {
 /**
  * Normalizes a vault leg's `vault` or `vaults` into a validated non-empty innermost-to-outermost
  * chain with distinct addresses (and not containing `asset` for `erc4626Asset`).
+ * @internal
  */
 export function resolveVaultChain(
   leg: VaultLegSettlement,
@@ -179,6 +180,7 @@ function legConsumesToken(
  * Computes `(wrapOrder, cleanupOrder)` for `ThisPayer` legs so nested or multi-wrapped ERC-4626
  * vaults always wrap outer-before-inner and unwrap inner-before-outer, regardless of pool token
  * order. Rejects duplicate final vaults and mutually nested vault cycles.
+ * @internal
  */
 export function resolveThisPayerLegOrders(
   token0: LiquidityLegSettlement,

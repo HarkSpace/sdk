@@ -57,7 +57,7 @@ export type SwapInputSettlement =
        * Optional ordered ERC-4626 vault chain from innermost to outermost (ending in `poolTokenIn`)
        * for multi-wrapped assets. Defaults to `[poolTokenIn]`.
        */
-      vaults?: readonly [Address, ...Address[]];
+      vaults?: readonly Address[];
       /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
       sharesPullAmount?: bigint;
     }
@@ -72,7 +72,7 @@ export type SwapInputSettlement =
        * for multi-wrapped WETH vaults (e.g. `[vault1, vault2]` for `ETH -> WETH -> vault1 -> vault2`).
        * Defaults to `[poolTokenIn]`.
        */
-      vaults?: readonly [Address, ...Address[]];
+      vaults?: readonly Address[];
       /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
       sharesPullAmount?: bigint;
     };
@@ -99,7 +99,7 @@ export type SwapOutputSettlement =
        * Optional ordered ERC-4626 vault chain from innermost to outermost (ending in `poolTokenOut`)
        * for multi-wrapped outputs; redeemed in reverse order. Defaults to `[poolTokenOut]`.
        */
-      vaults?: readonly [Address, ...Address[]];
+      vaults?: readonly Address[];
       /**
        * Minimum underlying asset output enforced via `unwrapERC4626(vault, router)` + `sweepToken`.
        * Pass `0n` explicitly to opt out of an asset-level minimum (only vault share count is checked).
@@ -115,7 +115,7 @@ export type SwapOutputSettlement =
        * for multi-wrapped WETH outputs; redeemed in reverse order before `unwrapWETH9`.
        * Defaults to `[poolTokenOut]`.
        */
-      vaults?: readonly [Address, ...Address[]];
+      vaults?: readonly Address[];
       /**
        * Minimum ETH output enforced via `unwrapERC4626(vault, router)` + `unwrapWETH9`.
        * Pass `0n` explicitly to opt out; a positive value also causes a non-WETH vault to revert on-chain.
@@ -147,6 +147,7 @@ export interface SwapSettlementFallback extends ExternalSwapFallback {
 }
 
 export interface PrepareSwapSettlementBase<TParams> {
+  /** Swap parameters. `params.recipient` must not be `simpleRouter` when `simpleRouter` is provided. */
   params: TParams;
   /** SimpleRouter address; required whenever wrapping/unwrapping or using native/ERC-4626 output. */
   simpleRouter?: Address;
@@ -157,6 +158,7 @@ export interface PrepareSwapSettlementBase<TParams> {
   /**
    * Recipient of unspent ERC-4626 input after the swap, as the underlying asset or ETH. Defaults to
    * `params.recipient`; set it to the payer whenever the payer and `params.recipient` differ.
+   * Must not be `simpleRouter`.
    */
   refundRecipient?: Address;
   /** Optional chain ID to validate/resolve wrapped native token (pass `null` to skip validation). */
@@ -197,7 +199,7 @@ function requireSimpleRouter(simpleRouter: Address | undefined, reason: string):
 }
 
 function resolveSwapVaultChain(
-  vaults: readonly [Address, ...Address[]] | undefined,
+  vaults: readonly Address[] | undefined,
   poolToken: Address,
   asset: Address | undefined,
   side: "input" | "output",
@@ -223,7 +225,7 @@ function resolveSwapVaultChain(
       }
     }
   }
-  return vaults;
+  return vaults as readonly [Address, ...Address[]];
 }
 
 function buildInputPrefixCalls(
@@ -420,7 +422,7 @@ function assertDistinctSettlementTokens(
     const inputVaults = resolveSwapVaultChain(input.vaults, poolTokenIn, input.asset, "input");
     if (inputVaults.some((vault) => isAddressEqual(vault, poolTokenOut))) {
       throw new Error(
-        "ERC-4626 input settlement cannot be combined with output settlement when the route starts and ends in the same token",
+        "ERC-4626 input settlement cannot be combined with output settlement when tokenOut appears in the input vault chain",
       );
     }
   }
@@ -439,6 +441,16 @@ function buildFallbackMulticall(
   chainId: number | null,
   wrappedNative: Address | null,
 ): Hex {
+  const legacyFallback = fallback as SwapSettlementFallback & {
+    tokenIn?: unknown;
+    tokenOut?: unknown;
+  };
+  if (legacyFallback.tokenIn !== undefined || legacyFallback.tokenOut !== undefined) {
+    throw new Error(
+      "fallback.tokenIn and fallback.tokenOut were removed; external-swap fallbacks always trade the primary swap's pair",
+    );
+  }
+
   if (fallback.tradesVaultShares) {
     const useThisPayer = isVaultInput(input);
     if (useThisPayer && fallback.amountInMaximum === undefined) {
@@ -607,6 +619,15 @@ function prepareSwapWithSettlement(args: {
 
   if (isNativeFamily(input.kind) && isNativeFamily(output.kind)) {
     throw new Error("Cannot use native ETH settlement for both swap input and output");
+  }
+
+  if (simpleRouter) {
+    if (isAddressEqual(recipient, simpleRouter)) {
+      throw new Error("params.recipient cannot be the simpleRouter contract");
+    }
+    if (isAddressEqual(refundRecipient, simpleRouter)) {
+      throw new Error("refundRecipient cannot be the simpleRouter contract");
+    }
   }
 
   assertDistinctSettlementTokens(input, output, poolTokenIn, poolTokenOut);

@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Nested ERC-4626 liquidity & zap settlement** — `prepareAddLiquidity{ExactShares,Weighted}Calldata` and `prepareZapInCalldata` now wrap nested ERC-4626 vaults independently of `(token0, token1)` order: whichever leg consumes the other vault's shares wraps first so `wrapERC4626` does not swallow the inner vault's minted or pulled shares. Mutually nested vault cycles and duplicate vault addresses are rejected explicitly.
-- **Self-targeted liquidity & zap refunds** — `prepareAddLiquidity{ExactShares,Weighted}Calldata` and `prepareZapInCalldata` now reject refund recipients pointing to the executing contract (`liquidityAdder` or `liquidityZap`), preventing leftover tokens from being sent back to the contract where the next caller could sweep them.
+- **Self-targeted settlement recipients & refunds** — `prepareAddLiquidity{ExactShares,Weighted}Calldata`, `prepareZapInCalldata`, and `prepare{ExactInput,ExactOutput}{Single,}SwapCalldata` now reject recipients/refund recipients pointing to the executing contract (`liquidityAdder`, `liquidityZap`, or `simpleRouter`), preventing leftover tokens or swap outputs from being stranded on the contract where the next caller could sweep them.
 
 ## [0.9.0] - 2026-12-12
 
