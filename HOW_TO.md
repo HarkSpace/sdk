@@ -167,12 +167,37 @@ to `refundRecipient` as the underlying asset or ETH. This covers exact-output sw
 exact-input swaps that stop early at `priceLimitX64` or when the pool runs out of liquidity.
 `refundRecipient` defaults to `params.recipient`, because the calldata does not know who will send
 it. **When the payer and `params.recipient` differ, set `refundRecipient` to the payer**, or the
-unspent input goes to the recipient. With `nativeErc4626Asset` input and a `fallback` whose
-`tokenIn` is set explicitly to WETH, pass `chainId` or `wrappedNative` (or `input.asset`) so the
-builder can recognise WETH; otherwise unspent fallback input comes back as WETH instead of ETH. To
-spend both underlying assets and already-held
-vault shares in one swap, pass optional `sharesPullAmount` on the `erc4626Asset` or
-`nativeErc4626Asset` input.
+unspent input goes to the recipient. To spend both underlying assets and already-held vault shares
+in one swap, pass optional `sharesPullAmount` on the `erc4626Asset` or `nativeErc4626Asset` input.
+
+For nested ERC-4626 vaults (for example paying native ETH into `ETH → WETH → vault1 → vault2`), pass
+`vaults: [vault1, vault2]` ordered innermost to outermost (ending in `params.tokenIn` /
+`params.tokenOut`). The router wraps through each vault in order and unwraps any unspent input back
+to ETH in reverse:
+
+<!-- snippet: examples/swapNativeNestedErc4626.ts -->
+```typescript
+import { prepareExactInputSingleSwapCalldata } from "@metric.xyz/metric-omm-sdk-v1";
+
+const data = prepareExactInputSingleSwapCalldata({
+  params, // pool-level params: tokenIn = vault2 shares, tokenOut = output token
+  simpleRouter: addresses.simpleRouter,
+  input: {
+    kind: "nativeErc4626Asset",
+    vaults: [vault1, vault2], // innermost -> outermost (omit for single-vault pools)
+  },
+  output: { kind: "direct" },
+  refundRecipient,
+  chainId,
+});
+
+const hash = await walletClient.sendTransaction({
+  to: addresses.simpleRouter,
+  data,
+  value: ethAmountIn,
+});
+```
+<!-- /snippet -->
 
 ### From the route API
 

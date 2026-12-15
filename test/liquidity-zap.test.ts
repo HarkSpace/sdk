@@ -405,6 +405,225 @@ describe("composable zap settlement builders", () => {
         }),
       /token0\.wethPullAmount must be non-negative/,
     );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: sdk.PAYER_BALANCE },
+          liquidityZap: ZAP,
+          token0: { kind: "erc4626Asset", vault: VAULT_A, asset: VAULT_B, amount: 1_000n },
+          token1: { kind: "erc4626Asset", vault: VAULT_B, asset: VAULT_A, amount: 2_000n },
+        }),
+      /mutually nested/,
+    );
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: sdk.PAYER_BALANCE },
+          liquidityZap: ZAP,
+          token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n },
+          token1: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 2_000n },
+        }),
+      /same ERC-4626 vault/,
+    );
+  });
+
+  it("wraps nested ERC-4626 outer vault before inner vault regardless of token order", () => {
+    const inner = {
+      kind: "erc4626Asset",
+      vault: VAULT_A,
+      asset: ASSET_A,
+      amount: 1_000n,
+      sharesPullAmount: 50n,
+    } as const;
+    const outer = {
+      kind: "erc4626Asset",
+      vault: VAULT_B,
+      asset: VAULT_A,
+      amount: 2_000n,
+    } as const;
+
+    for (const [token0, token1] of [
+      [inner, outer],
+      [outer, inner],
+    ] as const) {
+      const steps = decodeZapMulticall(
+        sdk.prepareZapInCalldata({
+          params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: sdk.PAYER_BALANCE },
+          liquidityZap: ZAP,
+          refundRecipient: REFUND_TO,
+          token0,
+          token1,
+        }),
+      );
+      assert.deepEqual(
+        steps.map((s) => s.functionName),
+        [
+          "pull",
+          "wrapERC4626",
+          "pull",
+          "wrapERC4626",
+          "pull",
+          "zapInThisPayer",
+          "unwrapERC4626",
+          "unwrapERC4626",
+          "refundETH",
+        ],
+      );
+      assert.deepEqual(steps[0]!.args, [VAULT_A, 2_000n]);
+      assert.deepEqual(steps[1]!.args, [VAULT_B, ZAP]);
+      assert.deepEqual(steps[2]!.args, [ASSET_A, 1_000n]);
+      assert.deepEqual(steps[3]!.args, [VAULT_A, ZAP]);
+      assert.deepEqual(steps[4]!.args, [VAULT_A, 50n]);
+      assert.deepEqual(steps[6]!.args, [VAULT_A, REFUND_TO]);
+      assert.deepEqual(steps[7]!.args, [VAULT_B, REFUND_TO]);
+    }
+
+    const nativeNestedSteps = decodeZapMulticall(
+      sdk.prepareZapInCalldata({
+        params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: sdk.PAYER_BALANCE },
+        liquidityZap: ZAP,
+        refundRecipient: REFUND_TO,
+        wrappedNative: WETH,
+        token0: { kind: "nativeErc4626Asset", vault: WETH_VAULT },
+        token1: { kind: "erc4626Asset", vault: VAULT_B, asset: WETH_VAULT, amount: 500n },
+      }),
+    );
+    assert.deepEqual(
+      nativeNestedSteps.slice(0, 3).map((s) => s.functionName),
+      ["pull", "wrapERC4626", "wrapERC4626"],
+    );
+    assert.deepEqual(nativeNestedSteps[0]!.args, [WETH_VAULT, 500n]);
+    assert.deepEqual(nativeNestedSteps[1]!.args, [VAULT_B, ZAP]);
+    assert.deepEqual(nativeNestedSteps[2]!.args, [WETH_VAULT, ZAP]);
+  });
+
+  it("supports N-level multi-wrapped vaults chains in prepareZapInCalldata", () => {
+    const VAULT_C = getAddress("0x0000000000000000000000000000000000000024");
+    const steps = decodeZapMulticall(
+      sdk.prepareZapInCalldata({
+        params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
+        liquidityZap: ZAP,
+        refundRecipient: REFUND_TO,
+        token0: {
+          kind: "erc4626Asset",
+          vaults: [VAULT_A, VAULT_B, VAULT_C],
+          asset: ASSET_A,
+          amount: 1_000n,
+          sharesPullAmount: 25n,
+        },
+        token1: { kind: "direct", token: USDC },
+      }),
+    );
+    assert.deepEqual(
+      steps.map((s) => s.functionName),
+      [
+        "pull",
+        "wrapERC4626",
+        "wrapERC4626",
+        "wrapERC4626",
+        "pull",
+        "zapInThisPayer",
+        "unwrapERC4626",
+        "unwrapERC4626",
+        "unwrapERC4626",
+        "sweepToken",
+        "refundETH",
+      ],
+    );
+    assert.deepEqual(steps[0]!.args, [ASSET_A, 1_000n]);
+    assert.deepEqual(steps[1]!.args, [VAULT_A, ZAP]);
+    assert.deepEqual(steps[2]!.args, [VAULT_B, ZAP]);
+    assert.deepEqual(steps[3]!.args, [VAULT_C, ZAP]);
+    assert.deepEqual(steps[4]!.args, [VAULT_C, 25n]);
+    assert.deepEqual(steps[6]!.args, [VAULT_C, ZAP]);
+    assert.deepEqual(steps[7]!.args, [VAULT_B, ZAP]);
+    assert.deepEqual(steps[8]!.args, [VAULT_A, REFUND_TO]);
+    assert.deepEqual(steps[9]!.args, [USDC, 0n, REFUND_TO]);
+
+    // (vaults: [VAULT_A, VAULT_B], direct(VAULT_A)) sweeps direct VAULT_A before unwrapping VAULT_B -> VAULT_A.
+    const directIntermediateSteps = decodeZapMulticall(
+      sdk.prepareZapInCalldata({
+        params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 300n },
+        liquidityZap: ZAP,
+        refundRecipient: REFUND_TO,
+        token0: {
+          kind: "erc4626Asset",
+          vaults: [VAULT_A, VAULT_B],
+          asset: ASSET_A,
+          amount: 1_000n,
+        },
+        token1: { kind: "direct", token: VAULT_A },
+      }),
+    );
+    assert.deepEqual(
+      directIntermediateSteps.map((s) => s.functionName),
+      [
+        "pull",
+        "wrapERC4626",
+        "wrapERC4626",
+        "pull",
+        "zapInThisPayer",
+        "sweepToken",
+        "unwrapERC4626",
+        "unwrapERC4626",
+        "refundETH",
+      ],
+    );
+    assert.deepEqual(directIntermediateSteps[5]!.args, [VAULT_A, 0n, REFUND_TO]);
+    assert.deepEqual(directIntermediateSteps[6]!.args, [VAULT_B, ZAP]);
+    assert.deepEqual(directIntermediateSteps[7]!.args, [VAULT_A, REFUND_TO]);
+  });
+
+  it("rejects refunds directed to the executing liquidityZap contract", () => {
+    const erc4626Options = {
+      params: { ...baseParams, amount0In: sdk.PAYER_BALANCE, amount1In: 0n },
+      liquidityZap: ZAP,
+      token0: { kind: "erc4626Asset", vault: VAULT_A, asset: ASSET_A, amount: 1_000n } as const,
+      token1: { kind: "direct", token: USDC } as const,
+    };
+
+    // Explicit refundRecipient === liquidityZap in ThisPayer mode
+    assert.throws(
+      () => sdk.prepareZapInCalldata({ ...erc4626Options, refundRecipient: ZAP }),
+      /refundRecipient cannot be the liquidityZap contract/,
+    );
+    // Defaulted from params.refundTo === liquidityZap in ThisPayer mode
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          ...erc4626Options,
+          params: { ...erc4626Options.params, refundTo: ZAP },
+        }),
+      /refundRecipient cannot be the liquidityZap contract/,
+    );
+    // Defaulted from params.owner === liquidityZap in ThisPayer mode
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          ...erc4626Options,
+          params: { ...erc4626Options.params, owner: ZAP },
+        }),
+      /refundRecipient cannot be the liquidityZap contract/,
+    );
+    // Direct mode when liquidityZap is supplied and params.refundTo === liquidityZap
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: { ...baseParams, amount0In: 1_000n, amount1In: 0n, refundTo: ZAP },
+          liquidityZap: ZAP,
+        }),
+      /cannot be the liquidityZap contract/,
+    );
+    // Native mode when liquidityZap is supplied and params.owner === liquidityZap
+    assert.throws(
+      () =>
+        sdk.prepareZapInCalldata({
+          params: { ...baseParams, amount0In: 1_000n, amount1In: 0n, owner: ZAP },
+          liquidityZap: ZAP,
+          token0: { kind: "native" },
+        }),
+      /cannot be the liquidityZap contract/,
+    );
   });
 
   it("allowFailure wraps direct zap in a 2-step sequence that refunds ETH after success or failure", () => {

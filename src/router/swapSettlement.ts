@@ -49,10 +49,15 @@ export type SwapInputSettlement =
   | { kind: "native" }
   | {
       kind: "erc4626Asset";
-      /** Underlying ERC-20 (`vault.asset()`) pulled from the caller and wrapped into vault shares. */
+      /** Underlying ERC-20 (`vault.asset()` / `vaults[0].asset()`) pulled from the caller and wrapped into vault shares. */
       asset: Address;
       /** Exact-in underlying amount to pull & wrap, or exact-out maximum underlying amount. */
       amount: bigint;
+      /**
+       * Optional ordered ERC-4626 vault chain from innermost to outermost (ending in `poolTokenIn`)
+       * for multi-wrapped assets. Defaults to `[poolTokenIn]`.
+       */
+      vaults?: readonly [Address, ...Address[]];
       /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
       sharesPullAmount?: bigint;
     }
@@ -62,6 +67,12 @@ export type SwapInputSettlement =
       wethPullAmount?: bigint;
       /** WETH address (optional when `chainId` or `wrappedNative` is provided). */
       asset?: Address;
+      /**
+       * Optional ordered ERC-4626 vault chain from innermost to outermost (ending in `poolTokenIn`)
+       * for multi-wrapped WETH vaults (e.g. `[vault1, vault2]` for `ETH -> WETH -> vault1 -> vault2`).
+       * Defaults to `[poolTokenIn]`.
+       */
+      vaults?: readonly [Address, ...Address[]];
       /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
       sharesPullAmount?: bigint;
     };
@@ -82,8 +93,13 @@ export type SwapOutputSettlement =
     }
   | {
       kind: "erc4626Asset";
-      /** Underlying ERC-20 (`vault.asset()`). Required when `amountOutMinimum > 0n` or for underlying external fallback. */
+      /** Underlying ERC-20 (`vault.asset()` / `vaults[0].asset()`). Required when `amountOutMinimum > 0n` or for underlying external fallback. */
       asset?: Address;
+      /**
+       * Optional ordered ERC-4626 vault chain from innermost to outermost (ending in `poolTokenOut`)
+       * for multi-wrapped outputs; redeemed in reverse order. Defaults to `[poolTokenOut]`.
+       */
+      vaults?: readonly [Address, ...Address[]];
       /**
        * Minimum underlying asset output enforced via `unwrapERC4626(vault, router)` + `sweepToken`.
        * Pass `0n` explicitly to opt out of an asset-level minimum (only vault share count is checked).
@@ -92,8 +108,14 @@ export type SwapOutputSettlement =
     }
   | {
       kind: "nativeErc4626Asset";
-      /** Optional vault underlying asset (`vault.asset()`); validated against wrapped native when `chainId` or `wrappedNative` is available. */
+      /** Optional vault underlying asset (`vault.asset()` / `vaults[0].asset()`); validated against wrapped native when `chainId` or `wrappedNative` is available. */
       asset?: Address;
+      /**
+       * Optional ordered ERC-4626 vault chain from innermost to outermost (ending in `poolTokenOut`)
+       * for multi-wrapped WETH outputs; redeemed in reverse order before `unwrapWETH9`.
+       * Defaults to `[poolTokenOut]`.
+       */
+      vaults?: readonly [Address, ...Address[]];
       /**
        * Minimum ETH output enforced via `unwrapERC4626(vault, router)` + `unwrapWETH9`.
        * Pass `0n` explicitly to opt out; a positive value also causes a non-WETH vault to revert on-chain.
@@ -104,17 +126,15 @@ export type SwapOutputSettlement =
 /** External-swap fallback configuration for settlement-aware swap builders. */
 export interface SwapSettlementFallback extends ExternalSwapFallback {
   /**
-   * Override `tokenIn` for the external aggregator (defaults to user-facing underlying token when `tradesVaultShares` is false).
-   * With `nativeErc4626Asset` input, an explicit WETH `tokenIn` gets unspent input back as ETH only
-   * when WETH can be resolved from `chainId`, `wrappedNative` or `input.asset`; otherwise it comes
-   * back as WETH. Pass `chainId` or `wrappedNative` to get ETH.
+   * Override `amountInMaximum` for the external aggregator. Required for `nativeErc4626Asset`
+   * input, when combining `sharesPullAmount`, or when `tradesVaultShares` is true with an
+   * ERC-4626 input.
    */
-  tokenIn?: Address;
-  /** Override `tokenOut` for the external aggregator (defaults to user-facing underlying token when `tradesVaultShares` is false). */
-  tokenOut?: Address;
-  /** Override `amountInMaximum` for the external aggregator. */
   amountInMaximum?: bigint;
-  /** Override `amountOutMinimum` for the external aggregator. */
+  /**
+   * Override `amountOutMinimum` for the external aggregator. Required for underlying-asset
+   * (`tradesVaultShares` false) ERC-4626 output fallback when `output.amountOutMinimum` is `0n`.
+   */
   amountOutMinimum?: bigint;
   /**
    * Set `true` if the external aggregator trades the ERC-4626 vault shares instead of the underlying asset.
@@ -176,6 +196,36 @@ function requireSimpleRouter(simpleRouter: Address | undefined, reason: string):
   return simpleRouter;
 }
 
+function resolveSwapVaultChain(
+  vaults: readonly [Address, ...Address[]] | undefined,
+  poolToken: Address,
+  asset: Address | undefined,
+  side: "input" | "output",
+): readonly [Address, ...Address[]] {
+  if (vaults === undefined) {
+    return [poolToken];
+  }
+  if (vaults.length === 0) {
+    throw new Error(`${side}.vaults must contain at least one vault`);
+  }
+  if (!isAddressEqual(vaults[vaults.length - 1]!, poolToken)) {
+    throw new Error(
+      `${side}.vaults must end with the pool ${side === "input" ? "tokenIn" : "tokenOut"} (${poolToken})`,
+    );
+  }
+  for (let i = 0; i < vaults.length; i++) {
+    if (asset && isAddressEqual(vaults[i]!, asset)) {
+      throw new Error(`${side}.vaults cannot contain its own underlying asset`);
+    }
+    for (let j = i + 1; j < vaults.length; j++) {
+      if (isAddressEqual(vaults[i]!, vaults[j]!)) {
+        throw new Error(`${side}.vaults cannot contain duplicate vault addresses`);
+      }
+    }
+  }
+  return vaults;
+}
+
 function buildInputPrefixCalls(
   input: SwapInputSettlement,
   poolTokenIn: Address,
@@ -196,10 +246,11 @@ function buildInputPrefixCalls(
       throw new Error("erc4626Asset sharesPullAmount must be non-negative");
     }
     const router = requireSimpleRouter(simpleRouter, "erc4626Asset input settlement");
-    const calls: Hex[] = [
-      encodePullCalldata(input.asset, input.amount),
-      encodeWrapERC4626Calldata(poolTokenIn, router),
-    ];
+    const vaults = resolveSwapVaultChain(input.vaults, poolTokenIn, input.asset, "input");
+    const calls: Hex[] = [encodePullCalldata(input.asset, input.amount)];
+    for (const vault of vaults) {
+      calls.push(encodeWrapERC4626Calldata(vault, router));
+    }
     if (input.sharesPullAmount !== undefined && input.sharesPullAmount > 0n) {
       calls.push(encodePullCalldata(poolTokenIn, input.sharesPullAmount));
     }
@@ -220,6 +271,7 @@ function buildInputPrefixCalls(
       );
     }
   }
+  const vaults = resolveSwapVaultChain(input.vaults, poolTokenIn, input.asset, "input");
   const calls: Hex[] = [];
   if (input.wethPullAmount !== undefined && input.wethPullAmount > 0n) {
     const weth = resolveOptionalWrappedNative(chainId, wrappedNative, input.asset);
@@ -230,7 +282,9 @@ function buildInputPrefixCalls(
     }
     calls.push(encodePullCalldata(weth, input.wethPullAmount));
   }
-  calls.push(encodeWrapERC4626Calldata(poolTokenIn, router));
+  for (const vault of vaults) {
+    calls.push(encodeWrapERC4626Calldata(vault, router));
+  }
   if (input.sharesPullAmount !== undefined && input.sharesPullAmount > 0n) {
     calls.push(encodePullCalldata(poolTokenIn, input.sharesPullAmount));
   }
@@ -257,18 +311,26 @@ function buildOutputSuffixCalls(
     if (output.amountOutMinimum < 0n) {
       throw new Error("erc4626Asset output amountOutMinimum must be non-negative");
     }
+    const vaults = resolveSwapVaultChain(output.vaults, poolTokenOut, output.asset, "output");
     if (output.amountOutMinimum > 0n) {
       if (!output.asset) {
         throw new Error(
           "erc4626Asset output with amountOutMinimum > 0 requires asset for sweepToken",
         );
       }
-      return [
-        encodeUnwrapERC4626Calldata(poolTokenOut, router),
-        encodeSweepTokenCalldata(output.asset, output.amountOutMinimum, recipient),
-      ];
+      const calls: Hex[] = [];
+      for (let i = vaults.length - 1; i >= 0; i--) {
+        calls.push(encodeUnwrapERC4626Calldata(vaults[i]!, router));
+      }
+      calls.push(encodeSweepTokenCalldata(output.asset, output.amountOutMinimum, recipient));
+      return calls;
     }
-    return [encodeUnwrapERC4626Calldata(poolTokenOut, recipient)];
+    const calls: Hex[] = [];
+    for (let i = vaults.length - 1; i >= 1; i--) {
+      calls.push(encodeUnwrapERC4626Calldata(vaults[i]!, router));
+    }
+    calls.push(encodeUnwrapERC4626Calldata(vaults[0], recipient));
+    return calls;
   }
   const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset output settlement");
   if (output.amountOutMinimum < 0n) {
@@ -282,10 +344,13 @@ function buildOutputSuffixCalls(
       );
     }
   }
-  return [
-    encodeUnwrapERC4626Calldata(poolTokenOut, router),
-    encodeUnwrapWETH9Calldata(output.amountOutMinimum, recipient),
-  ];
+  const vaults = resolveSwapVaultChain(output.vaults, poolTokenOut, output.asset, "output");
+  const calls: Hex[] = [];
+  for (let i = vaults.length - 1; i >= 0; i--) {
+    calls.push(encodeUnwrapERC4626Calldata(vaults[i]!, router));
+  }
+  calls.push(encodeUnwrapWETH9Calldata(output.amountOutMinimum, recipient));
+  return calls;
 }
 
 /**
@@ -305,14 +370,23 @@ function buildInputCleanupCalls(
   }
   if (input.kind === "nativeErc4626Asset") {
     const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset input refund");
-    return [
-      encodeUnwrapERC4626Calldata(poolTokenIn, router),
-      encodeUnwrapWETH9Calldata(0n, refundRecipient),
-      encodeRefundETHCalldata(),
-    ];
+    const vaults = resolveSwapVaultChain(input.vaults, poolTokenIn, input.asset, "input");
+    const calls: Hex[] = [];
+    for (let i = vaults.length - 1; i >= 0; i--) {
+      calls.push(encodeUnwrapERC4626Calldata(vaults[i]!, router));
+    }
+    calls.push(encodeUnwrapWETH9Calldata(0n, refundRecipient), encodeRefundETHCalldata());
+    return calls;
   }
   if (input.kind === "erc4626Asset") {
-    return [encodeUnwrapERC4626Calldata(poolTokenIn, refundRecipient)];
+    const router = requireSimpleRouter(simpleRouter, "erc4626Asset input refund");
+    const vaults = resolveSwapVaultChain(input.vaults, poolTokenIn, input.asset, "input");
+    const calls: Hex[] = [];
+    for (let i = vaults.length - 1; i >= 1; i--) {
+      calls.push(encodeUnwrapERC4626Calldata(vaults[i]!, router));
+    }
+    calls.push(encodeUnwrapERC4626Calldata(vaults[0], refundRecipient));
+    return calls;
   }
   return [];
 }
@@ -330,8 +404,8 @@ function withTrailingEthRefund(calls: Hex[]): Hex[] {
 
 /**
  * Settlement calls run on the router's whole balance of a token, so the input refund must not
- * also catch the output. Reject a route that ends in its own input vault share token when either
- * side settles through the router.
+ * also catch the output. Reject a route whose output token appears in the input vault chain
+ * when both sides settle through the router.
  */
 function assertDistinctSettlementTokens(
   input: SwapInputSettlement,
@@ -340,53 +414,16 @@ function assertDistinctSettlementTokens(
   poolTokenOut: Address,
 ): void {
   if (
-    isVaultInput(input) &&
-    output.kind !== "direct" &&
-    isAddressEqual(poolTokenIn, poolTokenOut)
+    (input.kind === "erc4626Asset" || input.kind === "nativeErc4626Asset") &&
+    output.kind !== "direct"
   ) {
-    throw new Error(
-      "ERC-4626 input settlement cannot be combined with output settlement when the route starts and ends in the same token",
-    );
+    const inputVaults = resolveSwapVaultChain(input.vaults, poolTokenIn, input.asset, "input");
+    if (inputVaults.some((vault) => isAddressEqual(vault, poolTokenOut))) {
+      throw new Error(
+        "ERC-4626 input settlement cannot be combined with output settlement when the route starts and ends in the same token",
+      );
+    }
   }
-}
-
-/**
- * The output settlement after an external swap consumes a specific token on the router: WETH for
- * a native unwrap, or the pool's output vault for a redemption. A `fallback.tokenOut` override
- * that delivers anything else would leave the whole output on the router, so reject it.
- */
-function assertFallbackTokenOutSettles(expected: Address, tokenOut: Address, what: string): void {
-  if (!isAddressEqual(tokenOut, expected)) {
-    throw new Error(
-      `fallback.tokenOut (${tokenOut}) must be ${expected} because the fallback output is settled as ${what}`,
-    );
-  }
-}
-
-/**
- * `refundAsNative` returns unused external-swap input as ETH, which only makes sense when that
- * input is wrapped native. An overridden non-WETH `fallback.tokenIn` must not request it.
- */
-function resolveFallbackRefundAsNative(
-  input: SwapInputSettlement,
-  fallback: SwapSettlementFallback,
-  tokenIn: Address,
-  poolTokenIn: Address,
-  chainId: number | null,
-  wrappedNative: Address | null,
-): boolean {
-  if (!isNativeFamily(input.kind)) return false;
-  if (!fallback.tokenIn) return true;
-  // `native` input means the pool's input token is wrapped native; a vault input needs it resolved.
-  const weth =
-    input.kind === "native"
-      ? poolTokenIn
-      : resolveOptionalWrappedNative(
-          chainId,
-          wrappedNative,
-          input.kind === "nativeErc4626Asset" ? input.asset : undefined,
-        );
-  return weth !== undefined && isAddressEqual(tokenIn, weth);
 }
 
 function buildFallbackMulticall(
@@ -415,38 +452,16 @@ function buildFallbackMulticall(
         : requireSimpleRouter(simpleRouter, "fallback output settlement");
     const extParams: ExternalSwapParams = {
       ...baseExternalParams,
-      tokenIn: fallback.tokenIn ?? baseExternalParams.tokenIn,
-      tokenOut: fallback.tokenOut ?? baseExternalParams.tokenOut,
       amountInMaximum: fallback.amountInMaximum ?? baseExternalParams.amountInMaximum,
       amountOutMinimum: fallback.amountOutMinimum ?? baseExternalParams.amountOutMinimum,
       recipient: swapRecipient,
     };
-    if (useThisPayer && !isAddressEqual(extParams.tokenIn, poolTokenIn)) {
-      throw new Error(
-        `fallback.tokenIn (${extParams.tokenIn}) must be the pool input vault ${poolTokenIn} when tradesVaultShares spends the wrapped ERC-4626 input`,
-      );
-    }
-    if (output.kind !== "direct") {
-      assertFallbackTokenOutSettles(
-        poolTokenOut,
-        extParams.tokenOut,
-        `${output.kind} from the pool output token`,
-      );
-    }
     const prefix = buildInputPrefixCalls(input, poolTokenIn, simpleRouter, chainId, wrappedNative);
     const swapCall = encodeExternalSwapCalldata(
       fallback.executor,
       extParams,
       useThisPayer,
-      input.kind === "native" &&
-        resolveFallbackRefundAsNative(
-          input,
-          fallback,
-          extParams.tokenIn,
-          poolTokenIn,
-          chainId,
-          wrappedNative,
-        ),
+      input.kind === "native",
     );
     // The external swap delivers WETH here, so `fallback.amountOutMinimum` (same units) takes
     // precedence over `output.amountOutMinimum` for the unwrap, as in the underlying-asset branch.
@@ -471,42 +486,36 @@ function buildFallbackMulticall(
   }
 
   // Default: external aggregator trades the user's underlying assets directly.
-  let tokenIn = fallback.tokenIn ?? baseExternalParams.tokenIn;
-  if (!fallback.tokenIn) {
-    if (input.kind === "erc4626Asset") {
-      tokenIn = input.asset;
-    } else if (input.kind === "nativeErc4626Asset") {
-      const weth = resolveOptionalWrappedNative(chainId, wrappedNative, input.asset);
-      if (!weth) {
-        throw new Error(
-          "fallback with nativeErc4626Asset input requires fallback.tokenIn, input.asset, wrappedNative, or chainId",
-        );
-      }
-      tokenIn = weth;
+  let tokenIn = baseExternalParams.tokenIn;
+  if (input.kind === "erc4626Asset") {
+    tokenIn = input.asset;
+  } else if (input.kind === "nativeErc4626Asset") {
+    const weth = resolveOptionalWrappedNative(chainId, wrappedNative, input.asset);
+    if (!weth) {
+      throw new Error(
+        "fallback with nativeErc4626Asset input requires input.asset, wrappedNative, or chainId",
+      );
     }
+    tokenIn = weth;
   }
 
-  let tokenOut = fallback.tokenOut ?? baseExternalParams.tokenOut;
-  if (!fallback.tokenOut) {
-    if (output.kind === "erc4626Asset") {
-      if (!output.asset) {
-        throw new Error(
-          "fallback with erc4626Asset output requires output.asset or fallback.tokenOut",
-        );
-      }
-      tokenOut = output.asset;
-    } else if (output.kind === "nativeErc4626Asset") {
-      const weth = resolveOptionalWrappedNative(chainId, wrappedNative, output.asset);
-      if (!weth) {
-        throw new Error(
-          "fallback with nativeErc4626Asset output requires fallback.tokenOut, output.asset, wrappedNative, or chainId",
-        );
-      }
-      tokenOut = weth;
+  let tokenOut = baseExternalParams.tokenOut;
+  if (output.kind === "erc4626Asset") {
+    if (!output.asset) {
+      throw new Error("fallback with erc4626Asset output requires output.asset");
     }
+    tokenOut = output.asset;
+  } else if (output.kind === "nativeErc4626Asset") {
+    const weth = resolveOptionalWrappedNative(chainId, wrappedNative, output.asset);
+    if (!weth) {
+      throw new Error(
+        "fallback with nativeErc4626Asset output requires output.asset, wrappedNative, or chainId",
+      );
+    }
+    tokenOut = weth;
   }
 
-  // Never silently reuse pool-side vault-share amounts when the fallback token is in different units.
+  // Never silently reuse pool-side vault-share amounts when the fallback trades underlying assets.
   let amountInMaximum: bigint;
   if (fallback.amountInMaximum !== undefined) {
     amountInMaximum = fallback.amountInMaximum;
@@ -515,12 +524,12 @@ function buildFallbackMulticall(
     (input.sharesPullAmount === undefined || input.sharesPullAmount === 0n)
   ) {
     amountInMaximum = input.amount;
-  } else if (!isAddressEqual(tokenIn, poolTokenIn)) {
-    throw new Error(
-      "fallback.amountInMaximum is required when the fallback input token differs from the pool token (or combines sharesPullAmount)",
-    );
-  } else {
+  } else if (!isVaultInput(input)) {
     amountInMaximum = baseExternalParams.amountInMaximum;
+  } else {
+    throw new Error(
+      "fallback.amountInMaximum is required for nativeErc4626Asset input or when combining sharesPullAmount",
+    );
   }
 
   let amountOutMinimum: bigint;
@@ -534,28 +543,15 @@ function buildFallbackMulticall(
     output.amountOutMinimum > 0n
   ) {
     amountOutMinimum = output.amountOutMinimum;
-  } else if (!isAddressEqual(tokenOut, poolTokenOut)) {
-    throw new Error(
-      "fallback.amountOutMinimum (or a positive output.amountOutMinimum) is required when the fallback output token differs from the pool token",
-    );
-  } else {
+  } else if (output.kind === "direct" || output.kind === "native") {
     amountOutMinimum = baseExternalParams.amountOutMinimum;
+  } else {
+    throw new Error(
+      "fallback.amountOutMinimum (or a positive output.amountOutMinimum) is required for ERC-4626 output fallback",
+    );
   }
 
   const nativeOut = isNativeFamily(output.kind);
-  if (fallback.tokenOut && nativeOut) {
-    // `native` output means the pool's output token is wrapped native; a vault output needs it resolved.
-    const weth =
-      output.kind === "nativeErc4626Asset"
-        ? resolveOptionalWrappedNative(chainId, wrappedNative, output.asset)
-        : poolTokenOut;
-    if (!weth) {
-      throw new Error(
-        "fallback.tokenOut with nativeErc4626Asset output requires output.asset, wrappedNative, or chainId to validate it",
-      );
-    }
-    assertFallbackTokenOutSettles(weth, tokenOut, "native ETH");
-  }
   const swapRecipient = nativeOut
     ? requireSimpleRouter(simpleRouter, "fallback native output unwrap")
     : recipient;
@@ -570,12 +566,7 @@ function buildFallbackMulticall(
   };
 
   const calls: Hex[] = [
-    encodeExternalSwapCalldata(
-      fallback.executor,
-      extParams,
-      false,
-      resolveFallbackRefundAsNative(input, fallback, tokenIn, poolTokenIn, chainId, wrappedNative),
-    ),
+    encodeExternalSwapCalldata(fallback.executor, extParams, false, isNativeFamily(input.kind)),
   ];
   if (nativeOut) {
     calls.push(encodeUnwrapWETH9Calldata(amountOutMinimum, recipient));

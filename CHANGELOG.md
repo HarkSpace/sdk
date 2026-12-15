@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Breaking changes
+
+- **`SwapSettlementFallback`** — removed `tokenIn` and `tokenOut` override fields. External-swap fallbacks always trade the same user-facing pair as the primary swap (derived from `params`, `input`/`output` settlement, and `tradesVaultShares`), preventing fallback token/unit mismatches and unconsumable output tokens by construction.
+
+### Added
+
+- **Multi-wrapped ERC-4626 vault chains** — `LiquidityLegSettlement` (`erc4626Asset` and `nativeErc4626Asset`) now accepts either `vault` (single vault) or `vaults: [innermost, ..., outermost]`, and `SwapInputSettlement` / `SwapOutputSettlement` now accept optional `vaults: [innermost, ..., outermost]` (defaulting to `[poolToken]`) for arbitrary N-level ERC-4626 wrapping and reverse unwrapping across swaps, liquidity adds, and zaps. Added a `HOW_TO.md` example (`examples/swapNativeNestedErc4626.ts`) for `ETH -> WETH -> vault1 -> vault2`.
+
+### Fixed
+
+- **Nested ERC-4626 liquidity & zap settlement** — `prepareAddLiquidity{ExactShares,Weighted}Calldata` and `prepareZapInCalldata` now wrap nested ERC-4626 vaults independently of `(token0, token1)` order: whichever leg consumes the other vault's shares wraps first so `wrapERC4626` does not swallow the inner vault's minted or pulled shares. Mutually nested vault cycles and duplicate vault addresses are rejected explicitly.
+- **Self-targeted liquidity & zap refunds** — `prepareAddLiquidity{ExactShares,Weighted}Calldata` and `prepareZapInCalldata` now reject refund recipients pointing to the executing contract (`liquidityAdder` or `liquidityZap`), preventing leftover tokens from being sent back to the contract where the next caller could sweep them.
+
 ## [0.9.0] - 2026-12-12
 
 ### Breaking changes
