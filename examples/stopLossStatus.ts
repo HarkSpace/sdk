@@ -20,6 +20,7 @@ export async function getStopLossStatus({
 }) {
   // #region docs
   const priceProvider = await getPriceProvider(publicClient, addresses.dataProvider, pool);
+  const blockNumber = await publicClient.getBlockNumber();
   const {
     result: [bidPriceX64, askPriceX64],
   } = await publicClient.simulateContract({
@@ -28,6 +29,7 @@ export async function getStopLossStatus({
     functionName: "getQuote",
     // The provider prices for msg.sender, so the call must come from the pool.
     account: pool,
+    blockNumber,
   });
 
   const status = await getOracleStopLossAnyBinStatus({
@@ -37,6 +39,7 @@ export async function getStopLossStatus({
     pool,
     bidPriceX64,
     askPriceX64,
+    blockNumber,
   });
   // #endregion docs
   return status;

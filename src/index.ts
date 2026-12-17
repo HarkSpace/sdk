@@ -359,6 +359,7 @@ export {
   evaluateOracleStopLoss,
   getOracleStopLossConfig,
   getCurrentHighWatermarks,
+  getHighWatermarks,
   getOracleStopLossAnyBinStatus,
   type PoolExtensions,
   type ExtensionOrderAction,

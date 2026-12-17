@@ -52,6 +52,7 @@ export {
   evaluateOracleStopLoss,
   getOracleStopLossConfig,
   getCurrentHighWatermarks,
+  getHighWatermarks,
   getOracleStopLossAnyBinStatus,
   type OracleStopLossMetrics,
   type RecommendedInitialScaledAmounts,

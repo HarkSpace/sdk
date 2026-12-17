@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`getHighWatermarks` and pinned stop-loss status reads** — `getHighWatermarks` reads stored per-bin watermarks together with `lastDecayTs`. `getOracleStopLossAnyBinStatus` accepts an optional `blockNumber` (defaulting to the latest block) and returns the pinned `blockNumber` and `blockTimestamp`.
+- **Elapsed-time stop-loss options** — `secondsUntilStopLossClears` accepts optional `elapsedSeconds`, and `evaluateOracleStopLoss` accepts optional per-bin `lastDecayTs` paired with `blockTimestamp`.
+
+### Fixed
+
+- **Stop-loss clearance estimate** — `getOracleStopLossAnyBinStatus` now pins both multicalls to a single block and reads stored `highWatermarks` (with `lastDecayTs`) instead of `currentHighWatermarks`. Watermarks now decay linearly from their stored values over total elapsed time to match `OracleValueStopLossExtension`, instead of compounding future decay onto an already-decayed base and overestimating wait time after idle periods.
+- **Stop-loss validation** — `decayedHighWatermark`, `secondsUntilStopLossClears`, `evaluateOracleStopLoss`, and `getOracleStopLossAnyBinStatus` now reject negative numeric inputs, `drawdownE6` outside `[0, 1_000_000]`, unpaired or reversed `lastDecayTs`/`blockTimestamp` values, and pending blocks without a `blockNumber`.
+
 ## [0.9.0] - 2026-12-12
 
 ### Breaking changes

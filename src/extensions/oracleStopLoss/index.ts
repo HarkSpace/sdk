@@ -30,6 +30,7 @@ export {
 export {
   getOracleStopLossConfig,
   getCurrentHighWatermarks,
+  getHighWatermarks,
   getOracleStopLossAnyBinStatus,
   type OracleStopLossConfig,
   type GetOracleStopLossAnyBinStatusParams,

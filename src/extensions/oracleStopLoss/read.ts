@@ -1,6 +1,6 @@
 /**
  * On-chain reads for OracleValueStopLossExtension status.
- * Callers only supply bid/ask; pool data is loaded from chain.
+ * Callers supply bid/ask (and an optional pinned block number); pool data is loaded from chain.
  */
 
 import type { Abi, Address, PublicClient } from "viem";
@@ -13,7 +13,7 @@ import { evaluateOracleStopLoss, type OracleStopLossEvaluation } from "./evaluat
 /**
  * Calldata budget (bytes) for one `aggregate3`, above viem's 1024-byte default.
  *
- * The bin sweep is two packed array reads plus one `currentHighWatermarks`
+ * The bin sweep is two packed array reads plus one `highWatermarks`
  * call per bin. Under the default budget a 40-bin pool splits into five
  * separate `eth_call`s — each repaying the Multicall3 overhead and each
  * counting against the RPC provider's request budget, which is what rate
@@ -39,6 +39,12 @@ export interface GetOracleStopLossAnyBinStatusParams {
   bidPriceX64: bigint;
   /** Current oracle ask (Q64.64). */
   askPriceX64: bigint;
+  /**
+   * Optional block number to pin all status reads to (e.g., the block used to quote
+   * `bidPriceX64` / `askPriceX64`). When omitted, resolves the latest block once and pins both
+   * multicalls to it.
+   */
+  blockNumber?: bigint;
 }
 
 /**
@@ -49,6 +55,10 @@ export interface OracleStopLossAnyBinStatus extends OracleStopLossEvaluation {
   config: OracleStopLossConfig;
   bidPriceX64: bigint;
   askPriceX64: bigint;
+  /** Block number all on-chain status reads were pinned to. */
+  blockNumber: bigint;
+  /** Timestamp (seconds) of `blockNumber`, used to compute elapsed watermark decay. */
+  blockTimestamp: bigint;
   curBinIdx: number;
   lowestBin: number;
   highestBin: number;
@@ -75,6 +85,12 @@ export async function getOracleStopLossConfig(
   };
 }
 
+/**
+ * Read the current (already-decayed) watermarks for a bin.
+ * For clearance-time calculations, use `getHighWatermarks` to obtain the stored values and
+ * `lastDecayTs` so future decay runs linearly from the stored watermark rather than compounding
+ * on the already-decayed base (which overestimates wait time after idle periods).
+ */
 export async function getCurrentHighWatermarks(
   publicClient: PublicClient,
   extension: Address,
@@ -89,6 +105,30 @@ export async function getCurrentHighWatermarks(
   })) as readonly [bigint, bigint];
 
   return { hwm0: result[0], hwm1: result[1] };
+}
+
+/**
+ * Read the stored (undecayed) watermarks and last-write timestamp (`lastDecayTs`, in seconds)
+ * for a bin.
+ */
+export async function getHighWatermarks(
+  publicClient: PublicClient,
+  extension: Address,
+  pool: Address,
+  binIdx: number,
+): Promise<{ token0: bigint; token1: bigint; lastDecayTs: number }> {
+  const result = (await publicClient.readContract({
+    address: extension,
+    abi: OracleValueStopLossExtensionAbi,
+    functionName: "highWatermarks",
+    args: [pool, binIdx],
+  })) as readonly [bigint, bigint, number | bigint];
+
+  return {
+    token0: result[0],
+    token1: result[1],
+    lastDecayTs: Number(result[2]),
+  };
 }
 
 function parseConfig(
@@ -118,24 +158,39 @@ type MulticallContract = {
 
 /**
  * Load stop-loss status for every non-empty bin in the pool's configured range.
- * Only `bidPriceX64` / `askPriceX64` are supplied by the caller.
+ * Callers supply `bidPriceX64` / `askPriceX64` (and optionally `blockNumber`).
  *
- * 1. Multicall: immutables + config + slot0 (to learn `[lowestBin, highestBin]`)
- * 2. Multicall: bin states/shares + current watermarks for that range only
+ * 1. Block lookup: fetch the block via `getBlock` (at `params.blockNumber` if given, else latest)
+ *    for its block number and timestamp
+ * 2. Multicall: immutables + config + slot0 (to learn `[lowestBin, highestBin]`) at that block
+ * 3. Multicall: bin states/shares + stored `highWatermarks` (with `lastDecayTs`) at that block
  *
  * `isAnyBinStopLossBreached` means at least one bin is breached — not that every swap is halted.
  */
 export async function getOracleStopLossAnyBinStatus(
   params: GetOracleStopLossAnyBinStatusParams,
 ): Promise<OracleStopLossAnyBinStatus> {
-  const { publicClient, extension, dataProvider, pool, bidPriceX64, askPriceX64 } = params;
+  const { publicClient, extension, dataProvider, pool, bidPriceX64, askPriceX64, blockNumber } =
+    params;
 
   if (bidPriceX64 <= 0n) throw new Error("bidPriceX64 must be > 0");
   if (askPriceX64 <= 0n) throw new Error("askPriceX64 must be > 0");
   if (bidPriceX64 >= askPriceX64) throw new Error("bidPriceX64 must be < askPriceX64");
+  if (blockNumber !== undefined && blockNumber < 0n) throw new Error("blockNumber must be >= 0");
+
+  const block =
+    blockNumber !== undefined
+      ? await publicClient.getBlock({ blockNumber })
+      : await publicClient.getBlock();
+  if (block.number === null) {
+    throw new Error("cannot pin stop-loss status reads to a pending block without a blockNumber");
+  }
+  const pinnedBlockNumber = block.number;
+  const blockTimestamp = block.timestamp;
 
   const multicallOpts = {
     batchSize: STOP_LOSS_MULTICALL_BATCH_SIZE,
+    blockNumber: pinnedBlockNumber,
     ...(publicClient.chain?.contracts?.multicall3?.address
       ? { multicallAddress: publicClient.chain.contracts.multicall3.address }
       : { deployless: true as const }),
@@ -205,7 +260,7 @@ export async function getOracleStopLossAnyBinStatus(
       (binIdx): MulticallContract => ({
         address: extension,
         abi: OracleValueStopLossExtensionAbi as Abi,
-        functionName: "currentHighWatermarks",
+        functionName: "highWatermarks",
         args: [pool, binIdx],
       }),
     ),
@@ -219,7 +274,9 @@ export async function getOracleStopLossAnyBinStatus(
 
   const binStatesPacked = binResults[0] as unknown as readonly `0x${string}`[];
   const binSharesPacked = binResults[1] as unknown as readonly `0x${string}`[];
-  const watermarkRows = binResults.slice(2) as unknown as Array<readonly [bigint, bigint]>;
+  const watermarkRows = binResults.slice(2) as unknown as Array<
+    readonly [bigint, bigint, number | bigint]
+  >;
 
   const decodedStates = decodeBinStatesBytes32(binStatesPacked);
   const totalShares = decodeBinTotalSharesBatch(binSharesPacked);
@@ -234,6 +291,7 @@ export async function getOracleStopLossAnyBinStatus(
       totalShares: totalShares[i] ?? 0n,
       highWatermark0: hwm[0],
       highWatermark1: hwm[1],
+      lastDecayTs: Number(hwm[2]),
     };
   });
 
@@ -244,6 +302,7 @@ export async function getOracleStopLossAnyBinStatus(
     drawdownE6: config.drawdownE6,
     decayPerSecondE18: config.decayPerSecondE18,
     minimalOperationalLiquidity: immutables.minimalOperationalLiquidity,
+    blockTimestamp,
   });
 
   return {
@@ -251,6 +310,8 @@ export async function getOracleStopLossAnyBinStatus(
     config,
     bidPriceX64,
     askPriceX64,
+    blockNumber: pinnedBlockNumber,
+    blockTimestamp,
     curBinIdx: Number(slot0[1]),
     lowestBin,
     highestBin,

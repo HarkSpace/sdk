@@ -101,8 +101,9 @@ export function recommendedInitialScaledAmounts(
 }
 
 /**
- * Decayed high watermark at `dt` seconds after last touch.
- * Linear decay; floors at 0 when `rate * dt >= 1e18`.
+ * Decayed high watermark at `dtSeconds` seconds after the last watermark write.
+ * Linear decay; floors at 0 when `decayPerSecondE18 * dtSeconds >= 1e18`.
+ * Throws if any argument is negative.
  */
 export function decayedHighWatermark(
   hwm: bigint,
@@ -111,6 +112,9 @@ export function decayedHighWatermark(
 ): bigint {
   const rate = BigInt(decayPerSecondE18);
   const dt = BigInt(dtSeconds);
+  if (hwm < 0n) throw new Error("hwm must be >= 0");
+  if (rate < 0n) throw new Error("decayPerSecondE18 must be >= 0");
+  if (dt < 0n) throw new Error("dtSeconds must be >= 0");
   if (rate === 0n || dt === 0n || hwm === 0n) return hwm;
   const factor = rate * dt;
   if (factor >= STOP_LOSS_E18) return 0n;
@@ -168,36 +172,56 @@ export function isStopLossMetricBreached(
 }
 
 /**
- * Seconds of further watermark decay until `metric` is no longer breached vs `hwm`.
+ * Additional seconds of watermark decay until `metric` is no longer breached vs `hwm`,
+ * assuming fixed inputs and no intervening watermark writes.
  * - `0n` — already clear (or drawdown disabled)
  * - `null` — cannot clear via decay (`decayPerSecondE18 === 0` while breached)
  *
- * `hwm` should be the *current* (already decayed) watermark, e.g. from
- * `currentHighWatermarks`.
+ * On-chain, watermarks decay linearly from the stored value over total elapsed time since
+ * `lastDecayTs`. Pass the stored watermark from `highWatermarks` together with `elapsedSeconds`
+ * (`blockTimestamp - lastDecayTs`). `elapsedSeconds` defaults to `0n` for freshly written
+ * watermarks; passing an already-decayed value from `currentHighWatermarks` with
+ * `elapsedSeconds = 0` compounds future decay onto the smaller decayed base and overestimates
+ * clearance time after idle periods when decay is enabled (passing it with `elapsedSeconds > 0`
+ * applies elapsed decay twice). Throws if any input is negative or `drawdownE6` is outside
+ * `[0, 1_000_000]`.
  */
 export function secondsUntilStopLossClears(params: {
   metric: bigint;
   hwm: bigint;
   drawdownE6: bigint | number;
   decayPerSecondE18: bigint | number;
+  elapsedSeconds?: bigint | number;
 }): bigint | null {
   const drawdown = BigInt(params.drawdownE6);
   const rate = BigInt(params.decayPerSecondE18);
+  const elapsed = params.elapsedSeconds === undefined ? 0n : BigInt(params.elapsedSeconds);
   const { metric, hwm } = params;
 
-  if (drawdown === 0n || !isStopLossMetricBreached(metric, hwm, drawdown)) {
+  if (metric < 0n) throw new Error("metric must be >= 0");
+  if (hwm < 0n) throw new Error("hwm must be >= 0");
+  if (drawdown < 0n || drawdown > STOP_LOSS_E6) {
+    throw new Error(`drawdownE6 must be between 0 and ${STOP_LOSS_E6}`);
+  }
+  if (rate < 0n) throw new Error("decayPerSecondE18 must be >= 0");
+  if (elapsed < 0n) throw new Error("elapsedSeconds must be >= 0");
+
+  if (drawdown === 0n) return 0n;
+  const currentHwm = decayedHighWatermark(hwm, rate, elapsed);
+  if (!isStopLossMetricBreached(metric, currentHwm, drawdown)) {
     return 0n;
   }
   if (rate === 0n) return null;
 
-  // When rate * dt >= 1e18, watermark decays to 0 and the floor is 0.
-  const maxDt = (STOP_LOSS_E18 + rate - 1n) / rate;
+  // When rate * (elapsed + dt) >= 1e18, stored watermark decays to 0 and the floor is 0.
+  // Because metric >= 0 and the current watermark is still breached, elapsed < maxTotalDt holds.
+  const maxTotalDt = (STOP_LOSS_E18 + rate - 1n) / rate;
 
-  let lo = 0n;
-  let hi = maxDt;
+  let lo = 1n;
+  let hi = maxTotalDt - elapsed;
   while (lo < hi) {
     const mid = (lo + hi) / 2n;
-    const decayed = decayedHighWatermark(hwm, rate, mid);
+    const decayed = decayedHighWatermark(hwm, rate, elapsed + mid);
     if (isStopLossMetricBreached(metric, decayed, drawdown)) {
       lo = mid + 1n;
     } else {

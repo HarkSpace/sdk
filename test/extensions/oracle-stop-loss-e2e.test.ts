@@ -31,7 +31,7 @@ async function expectSwapSuccess(
   env: MetricTestEnv,
   wallet: any,
   pool: Address,
-  params: { zeroForOne: boolean; amountIn: bigint },
+  params: { zeroForOne: boolean; amountIn: bigint; deadline?: bigint },
 ): Promise<void> {
   await executeExactInputSingle(
     env,
@@ -40,7 +40,7 @@ async function expectSwapSuccess(
       recipient: wallet.account.address,
       zeroForOne: params.zeroForOne,
       amountIn: params.amountIn,
-      deadline: DEADLINE(),
+      deadline: params.deadline ?? DEADLINE(),
     }),
   );
 }
@@ -63,11 +63,12 @@ async function expectSwapRevertsStopLoss(
 }
 
 describe("OracleValueStopLossExtension E2E", async () => {
-  const { viem } = (await network.connect("hardhat")) as any;
+  const { viem, networkHelpers } = (await network.connect("hardhat")) as any;
   const [deployer, trader] = await viem.getWalletClients();
 
   async function setupPool(options?: {
     drawdownE6?: number;
+    decayPerSecondE18?: bigint;
     binLengthE6?: number;
     binFeeE6?: number;
     protocolSpreadFeeE6?: number;
@@ -103,7 +104,7 @@ describe("OracleValueStopLossExtension E2E", async () => {
       extensionInitData: [
         sdk.encodeOracleStopLossInitData({
           drawdownE6: options?.drawdownE6 ?? DRAWDOWN_E6,
-          decayPerSecondE18: 0n,
+          decayPerSecondE18: options?.decayPerSecondE18 ?? 0n,
           timelockSeconds: 0,
         }),
       ],
@@ -298,6 +299,263 @@ describe("OracleValueStopLossExtension E2E", async () => {
     await expectSwapSuccess(env, trader, pool, {
       zeroForOne: true,
       amountIn: parseUnits("1", 18),
+    });
+  });
+
+  it("matches on-chain decay clearance after 12h idle time and pins historical blocks", async () => {
+    const decayPerSecondE18 = 578_703_703_704n; // ~5%/day
+    const { env, pool, stopLoss } = await setupPool({
+      drawdownE6: DRAWDOWN_E6,
+      decayPerSecondE18,
+    });
+
+    const startBlock = await env.publicClient.getBlock();
+    const farDeadline = startBlock.timestamp + 1_000_000n;
+    await expectSwapSuccess(env, trader, pool, {
+      zeroForOne: false,
+      amountIn: parseUnits("3", 6),
+      deadline: farDeadline,
+    });
+    await expectSwapSuccess(env, trader, pool, {
+      zeroForOne: true,
+      amountIn: parseUnits("2", 18),
+      deadline: farDeadline,
+    });
+
+    // Price drop breaches metricToken1 (blocks oneForZero); wait 12h so linear vs double-decay diverge.
+    const [bid, ask] = await setOracleMid(env, 0.85);
+    await networkHelpers.time.increase(43_200);
+
+    const latestBlock = await env.publicClient.getBlock();
+    const status = await sdk.getOracleStopLossAnyBinStatus({
+      publicClient: env.publicClient,
+      extension: stopLoss,
+      dataProvider: env.dataProvider.address,
+      pool,
+      bidPriceX64: bid,
+      askPriceX64: ask,
+    });
+
+    assert.equal(status.blockNumber, latestBlock.number);
+    assert.equal(status.blockTimestamp, latestBlock.timestamp);
+    assert.equal(status.isAnyBinStopLossBreached, true);
+    assert.equal(status.secondsUntilZeroForOneResumes, 0n);
+
+    const wait = status.secondsUntilOneForZeroResumes;
+    assert.ok(wait !== null && wait > 1n, `expected positive clearance wait, got ${wait}`);
+
+    const breached = status.breachedBins.find((b) => b.blocksOneForZero)!;
+    const stored = await sdk.getHighWatermarks(env.publicClient, stopLoss, pool, breached.binIdx);
+    const current = await sdk.getCurrentHighWatermarks(
+      env.publicClient,
+      stopLoss,
+      pool,
+      breached.binIdx,
+    );
+    assert.ok(stored.token1 > current.hwm1, "stored watermark should remain undecayed");
+    assert.ok(stored.lastDecayTs > 0, "lastDecayTs should be recorded");
+    assert.equal(breached.highWatermark0, current.hwm0);
+    assert.equal(breached.highWatermark1, current.hwm1);
+
+    const doubleDecayedEstimate = sdk.secondsUntilStopLossClears({
+      metric: breached.metricToken1,
+      hwm: current.hwm1,
+      drawdownE6: DRAWDOWN_E6,
+      decayPerSecondE18,
+    });
+    assert.ok(
+      doubleDecayedEstimate !== null && wait < doubleDecayedEstimate,
+      `expected linear wait (${wait}) < double-decayed estimate (${doubleDecayedEstimate})`,
+    );
+
+    // 1 second before predicted clearance: still breached on-chain (and swap reverts).
+    await networkHelpers.time.increaseTo(status.blockTimestamp + wait - 1n);
+    const beforeClear = await sdk.getOracleStopLossAnyBinStatus({
+      publicClient: env.publicClient,
+      extension: stopLoss,
+      dataProvider: env.dataProvider.address,
+      pool,
+      bidPriceX64: bid,
+      askPriceX64: ask,
+    });
+    assert.equal(beforeClear.secondsUntilOneForZeroResumes, 1n);
+    const currentBefore = await sdk.getCurrentHighWatermarks(
+      env.publicClient,
+      stopLoss,
+      pool,
+      breached.binIdx,
+    );
+    assert.equal(
+      sdk.isStopLossMetricBreached(breached.metricToken1, currentBefore.hwm1, DRAWDOWN_E6),
+      true,
+    );
+    const probeSwap = buildExactInputSingleTestParams(env, pool, {
+      recipient: trader.account.address,
+      zeroForOne: false,
+      amountIn: 100n,
+      deadline: farDeadline,
+    });
+    const probeCalldata = sdk.encodeExactInputSingleCalldata(probeSwap);
+    // Use `call` pinned to `beforeClear.blockNumber` so block.timestamp stays strictly at T + wait - 1.
+    await assert.rejects(
+      () =>
+        env.publicClient.call({
+          account: trader.account.address,
+          to: env.simpleRouter.address,
+          data: probeCalldata,
+          blockNumber: beforeClear.blockNumber,
+        }),
+      /OracleStopLossTriggered/,
+    );
+
+    // Explicit historical blockNumber reproduces the earlier snapshot.
+    const pinned = await sdk.getOracleStopLossAnyBinStatus({
+      publicClient: env.publicClient,
+      extension: stopLoss,
+      dataProvider: env.dataProvider.address,
+      pool,
+      bidPriceX64: bid,
+      askPriceX64: ask,
+      blockNumber: status.blockNumber,
+    });
+    assert.equal(pinned.blockNumber, status.blockNumber);
+    assert.equal(pinned.blockTimestamp, status.blockTimestamp);
+    assert.equal(pinned.secondsUntilOneForZeroResumes, wait);
+
+    // At predicted clearance timestamp: fixed-input condition clears on-chain (and swap succeeds).
+    await networkHelpers.time.increaseTo(status.blockTimestamp + wait);
+    const atClear = await sdk.getOracleStopLossAnyBinStatus({
+      publicClient: env.publicClient,
+      extension: stopLoss,
+      dataProvider: env.dataProvider.address,
+      pool,
+      bidPriceX64: bid,
+      askPriceX64: ask,
+    });
+    assert.equal(atClear.secondsUntilOneForZeroResumes, 0n);
+    const currentAt = await sdk.getCurrentHighWatermarks(
+      env.publicClient,
+      stopLoss,
+      pool,
+      breached.binIdx,
+    );
+    assert.equal(
+      sdk.isStopLossMetricBreached(breached.metricToken1, currentAt.hwm1, DRAWDOWN_E6),
+      false,
+    );
+    await env.publicClient.call({
+      account: trader.account.address,
+      to: env.simpleRouter.address,
+      data: probeCalldata,
+      blockNumber: atClear.blockNumber,
+    });
+    await expectSwapSuccess(env, trader, pool, probeSwap);
+  });
+
+  it("matches on-chain decay clearance after 12h idle time for zeroForOne", async () => {
+    const decayPerSecondE18 = 578_703_703_704n; // ~5%/day
+    const { env, pool, stopLoss } = await setupPool({
+      drawdownE6: DRAWDOWN_E6,
+      decayPerSecondE18,
+    });
+
+    const startBlock = await env.publicClient.getBlock();
+    const farDeadline = startBlock.timestamp + 1_000_000n;
+    await expectSwapSuccess(env, trader, pool, {
+      zeroForOne: false,
+      amountIn: parseUnits("3", 6),
+      deadline: farDeadline,
+    });
+    await expectSwapSuccess(env, trader, pool, {
+      zeroForOne: true,
+      amountIn: parseUnits("2", 18),
+      deadline: farDeadline,
+    });
+
+    // Large initial swap leaves bin 0 with both token0 and token1, then price rise breaches metricToken0 (blocks zeroForOne).
+    await expectSwapSuccess(env, trader, pool, {
+      zeroForOne: false,
+      amountIn: parseUnits("50", 6),
+      deadline: farDeadline,
+    });
+    const [bid, ask] = await setOracleMid(env, 1.5);
+    await networkHelpers.time.increase(43_200);
+
+    const status = await sdk.getOracleStopLossAnyBinStatus({
+      publicClient: env.publicClient,
+      extension: stopLoss,
+      dataProvider: env.dataProvider.address,
+      pool,
+      bidPriceX64: bid,
+      askPriceX64: ask,
+    });
+    assert.equal(status.secondsUntilOneForZeroResumes, 0n);
+    const wait = status.secondsUntilZeroForOneResumes;
+    assert.ok(wait !== null && wait > 1n, `expected positive clearance wait, got ${wait}`);
+
+    const breached = status.breachedBins.find((b) => b.blocksZeroForOne)!;
+    const current = await sdk.getCurrentHighWatermarks(
+      env.publicClient,
+      stopLoss,
+      pool,
+      breached.binIdx,
+    );
+    const doubleDecayedEstimate = sdk.secondsUntilStopLossClears({
+      metric: breached.metricToken0,
+      hwm: current.hwm0,
+      drawdownE6: DRAWDOWN_E6,
+      decayPerSecondE18,
+    });
+    assert.ok(doubleDecayedEstimate !== null && wait < doubleDecayedEstimate);
+
+    const probeSwap = buildExactInputSingleTestParams(env, pool, {
+      recipient: trader.account.address,
+      zeroForOne: true,
+      amountIn: parseUnits("0.0001", 18), // token0 is 18 decimals; 100 wei rounds to 0 of 6-decimal token1
+      deadline: farDeadline,
+    });
+    const probeCalldata = sdk.encodeExactInputSingleCalldata(probeSwap);
+
+    await networkHelpers.time.increaseTo(status.blockTimestamp + wait - 1n);
+    const beforeBlock = await env.publicClient.getBlock();
+    const beforeClear = await sdk.getCurrentHighWatermarks(
+      env.publicClient,
+      stopLoss,
+      pool,
+      breached.binIdx,
+    );
+    assert.equal(
+      sdk.isStopLossMetricBreached(breached.metricToken0, beforeClear.hwm0, DRAWDOWN_E6),
+      true,
+    );
+    await assert.rejects(
+      () =>
+        env.publicClient.call({
+          account: trader.account.address,
+          to: env.simpleRouter.address,
+          data: probeCalldata,
+          blockNumber: beforeBlock.number,
+        }),
+      /OracleStopLossTriggered/,
+    );
+
+    await networkHelpers.time.increaseTo(status.blockTimestamp + wait);
+    const atBlock = await env.publicClient.getBlock();
+    const atClear = await sdk.getCurrentHighWatermarks(
+      env.publicClient,
+      stopLoss,
+      pool,
+      breached.binIdx,
+    );
+    assert.equal(
+      sdk.isStopLossMetricBreached(breached.metricToken0, atClear.hwm0, DRAWDOWN_E6),
+      false,
+    );
+    await env.publicClient.call({
+      account: trader.account.address,
+      to: env.simpleRouter.address,
+      data: probeCalldata,
+      blockNumber: atBlock.number,
     });
   });
 });

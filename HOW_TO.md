@@ -790,6 +790,7 @@ import { getOracleStopLossAnyBinStatus, getPriceProvider } from "@metric.xyz/met
 import { PriceProviderAbi } from "@metric.xyz/metric-omm-sdk-v1/abis";
 
 const priceProvider = await getPriceProvider(publicClient, addresses.dataProvider, pool);
+const blockNumber = await publicClient.getBlockNumber();
 const {
   result: [bidPriceX64, askPriceX64],
 } = await publicClient.simulateContract({
@@ -798,6 +799,7 @@ const {
   functionName: "getQuote",
   // The provider prices for msg.sender, so the call must come from the pool.
   account: pool,
+  blockNumber,
 });
 
 const status = await getOracleStopLossAnyBinStatus({
@@ -807,6 +809,7 @@ const status = await getOracleStopLossAnyBinStatus({
   pool,
   bidPriceX64,
   askPriceX64,
+  blockNumber,
 });
 ```
 <!-- /snippet -->
@@ -814,9 +817,17 @@ const status = await getOracleStopLossAnyBinStatus({
 - `status.isAnyBinStopLossBreached`: at least one bin blocks a direction. A swap is only blocked
   if its path crosses such a bin; check `status.breachedBins[i].blocksZeroForOne` /
   `blocksOneForZero` for the bins your trade touches.
-- `status.secondsUntilZeroForOneResumes` / `secondsUntilOneForZeroResumes`: how long until the
-  threshold decays enough for that direction to resume, or `null` if it never does.
-- Offline: `evaluateOracleStopLoss` takes balances and watermarks you already have.
+- `status.secondsUntilZeroForOneResumes` / `secondsUntilOneForZeroResumes`: remaining time in
+  `bigint` seconds until the threshold decays enough for that direction to resume (assuming fixed
+  inputs and no intervening watermark writes), `0n` if already clear, or `null` if breached while
+  decay is disabled.
+- `status.blockNumber` / `status.blockTimestamp`: the block number and Unix timestamp (seconds)
+  that all reads inside `getOracleStopLossAnyBinStatus` were pinned to (`blockNumber` is optional;
+  when omitted, the latest block is resolved once).
+- Offline: `evaluateOracleStopLoss` takes balances and stored watermarks. Map
+  `{ token0, token1, lastDecayTs }` from `getHighWatermarks` to `highWatermark0`, `highWatermark1`,
+  and `lastDecayTs`, and pair `lastDecayTs` with `blockTimestamp` (or omit both) so decay runs
+  linearly from the last write.
 
 ## Swap with an external fallback
 
