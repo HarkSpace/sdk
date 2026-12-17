@@ -26,8 +26,9 @@ Send swaps to `addresses.simpleRouter` and approve an ERC-20 `tokenIn` on it fir
 the router does not refund ETH attached to them. To pay in ETH, use the native-payment helpers
 below. Builders quote the pool live and turn
 `slippagePercent` into `amountOutMinimum`; `quoterAddress` defaults to the bundled quoter for
-`publicClient`'s chain. For exact output, use `buildExactOutput*Params` with
-`encodeExactOutput*Calldata`, which set `amountInMaximum` instead.
+`publicClient`'s chain. For exact output, use `buildExactOutput*Params` with `encodeExactOutput*Calldata`; the builders
+set `amountInMaximum` instead and throw if the quoted `amountOut` does not match the requested
+`amountOut`.
 
 ### Multihop
 
@@ -254,9 +255,16 @@ const pathQuote = await quoteLiveExactIn({
 ```
 <!-- /snippet -->
 
-`quoteHypotheticalExactInput[Single]` and `quoteHypotheticalExactOutput[Single]` quote against
-prices you supply instead of the live oracle: per-pool bid, ask and reference prices in X64
-format (price × 2^64, as a `bigint`).
+For exact-output live quotes, use `quoteLiveExactOut[Single]`. `quoteHypotheticalExactInput[Single]`
+and `quoteHypotheticalExactOutput[Single]` quote against prices you supply instead of the live
+oracle: per-pool bid, ask and reference prices in X64 format (price × 2^64, as a `bigint`).
+
+Single-hop quotes (`*Single`) return the pool's actual simulated fill and may return less than the
+requested amount (`amountIn` for exact-input, `amountOut` for exact-output) when pool depth or
+`priceLimitX64` is hit; multihop quotes revert instead. `buildExactOutputSingleParams` (and
+`buildExactOutputParams`) throw when the quoted `amountOut` does not match the requested amount
+because the router's exact-output swaps require an exact fill, while `buildExactInputSingleParams`
+still allows partial fills.
 
 ## Add liquidity
 

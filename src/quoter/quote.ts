@@ -104,6 +104,11 @@ export async function quoteLiveExactInSingle(
   );
 }
 
+/**
+ * Quote a single-hop exact-output swap using live pool prices.
+ * Mirrors `MetricOmmSwapQuoter`: may return a partial fill (`amountOut < params.amountOut`)
+ * instead of reverting when pool depth or `priceLimitX64` caps the swap.
+ */
 export async function quoteLiveExactOutSingle(
   params: QuoteLiveExactOutSingleParams,
 ): Promise<QuoteSwapResult> {
@@ -171,6 +176,11 @@ export async function quoteHypotheticalExactInputSingle(
   );
 }
 
+/**
+ * Quote a single-hop exact-output swap using caller-supplied prices.
+ * Mirrors `MetricOmmSwapQuoter`: may return a partial fill (`amountOut < params.amountOut`)
+ * instead of reverting when pool depth or `priceLimitX64` caps the swap.
+ */
 export async function quoteHypotheticalExactOutputSingle(
   params: QuoteHypotheticalExactOutputSingleParams,
 ): Promise<QuoteSwapResult> {

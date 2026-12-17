@@ -15,6 +15,14 @@ import { ceilDiv, toSlippageBps } from "./slippage.js";
 
 const BPS_BASE = 10_000n;
 
+function assertExactOutputFilled(quotedAmountOut: bigint, requestedAmountOut: bigint): void {
+  if (quotedAmountOut !== requestedAmountOut) {
+    throw new Error(
+      `Quoted amountOut (${quotedAmountOut}) does not match requested amountOut (${requestedAmountOut}); exact-output swaps require an exact fill`,
+    );
+  }
+}
+
 /**
  * Build single-hop exact-input swap params with live quote and slippage.
  *
@@ -90,6 +98,8 @@ export async function buildExactInputSingleParams(
 /**
  * Build single-hop exact-output swap params with live quote and slippage.
  * Sets `amountInMaximum` from quoted input plus `slippagePercent`.
+ * Throws if the quoted `amountOut` does not match the requested `amountOut`
+ * (single-hop quotes may return a partial fill, whereas `exactOutputSingle` requires an exact fill).
  */
 export async function buildExactOutputSingleParams(
   params: BuildExactOutputSingleParams,
@@ -105,7 +115,7 @@ export async function buildExactOutputSingleParams(
   const zeroForOne = zeroForOnes[0]!;
   const priceLimitX64 = params.priceLimitX64 ?? defaultPriceLimitX64(zeroForOne);
 
-  const { amountIn } = await quoteLiveExactOutSingle({
+  const { amountIn, amountOut } = await quoteLiveExactOutSingle({
     publicClient: params.publicClient,
     pool: params.pool,
     tokenIn: params.tokenIn,
@@ -117,6 +127,7 @@ export async function buildExactOutputSingleParams(
     extensionData: params.extensionData,
     quoterAddress: params.quoterAddress,
   });
+  assertExactOutputFilled(amountOut, params.amountOut);
 
   const amountInMaximum = ceilDiv(amountIn * (BPS_BASE + slippageBps), BPS_BASE);
 
@@ -195,7 +206,10 @@ export async function buildExactInputParams(
   };
 }
 
-/** Build multihop exact-output params with live quote and slippage on `amountInMaximum`. */
+/**
+ * Build multihop exact-output params with live quote and slippage on `amountInMaximum`.
+ * Throws if the quoted `amountOut` does not match the requested `amountOut`.
+ */
 export async function buildExactOutputParams(
   params: BuildExactOutputParams,
 ): Promise<ExactOutputParams> {
@@ -208,7 +222,7 @@ export async function buildExactOutputParams(
     params.extensionDatas,
   );
 
-  const { amountIn } = await quoteLiveExactOut({
+  const { amountIn, amountOut } = await quoteLiveExactOut({
     publicClient: params.publicClient,
     tokenIn: params.tokenIn,
     tokenOut: params.tokenOut,
@@ -219,6 +233,7 @@ export async function buildExactOutputParams(
     amountOut: params.amountOut,
     quoterAddress: params.quoterAddress,
   });
+  assertExactOutputFilled(amountOut, params.amountOut);
 
   const amountInMaximum = ceilDiv(amountIn * (BPS_BASE + slippageBps), BPS_BASE);
 

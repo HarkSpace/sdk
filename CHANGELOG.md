@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`buildExactOutputSingleParams` / `buildExactOutputParams`** — throw instead of returning swap params when the quoted `amountOut` does not match the requested `amountOut` (for example on a partial single-hop quote due to shallow depth or a binding `priceLimitX64`), matching `MetricOmmSimpleRouter` and `prepareExactOutputFromRoute`. `quoteLiveExactOutSingle` and `quoteHypotheticalExactOutputSingle` continue returning the quoter's partial fill.
+
 ## [0.9.0] - 2026-12-12
 
 ### Breaking changes
