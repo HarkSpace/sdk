@@ -52,9 +52,14 @@ const PENDING_READ_SHARE_MS = 10_000;
  * by object identity. Concurrent callers share one in-flight read; a failed
  * read is forgotten.
  *
- * Call {@link clearPoolTokenCache} when a client can start answering for
+ * The key does not ask the transport which chain it is on (that would cost the
+ * `eth_chainId` call per quote this cache exists to save). On deployed chains a
+ * pool address cannot hold different tokens: the factory's CREATE2 init code
+ * includes token0 and token1, and the deployer has the same address on every
+ * chain. Call {@link clearPoolTokenCache} when a client can start answering for
  * different state at the same addresses: a wallet-backed client after the
- * wallet switches chains, or a test chain after a reset or redeploy.
+ * wallet switches chains (an address that is a pool on one chain may be empty
+ * on the other), or a local chain after a reset or redeploy.
  */
 const poolTokensCache = new Map<string, PoolTokensEntry>();
 const anonymousClientKeys = new WeakMap<object, string>();
@@ -73,6 +78,37 @@ function clientKey(publicClient: PublicClient): string {
   return key;
 }
 
+/** Timers exist in every runtime the SDK targets, but the SDK compiles without DOM or Node types. */
+const timers = globalThis as unknown as {
+  setTimeout(callback: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+};
+
+/**
+ * Waits on another caller's in-flight read, but no longer than the rest of its
+ * sharing window: a joined caller fails then (and its next call starts a fresh
+ * read) rather than waiting forever on a request a wallet never answers. The
+ * caller that started the read waits on it as before.
+ */
+function joinPendingRead(read: Promise<PoolTokens>, remainingMs: number): Promise<PoolTokens> {
+  return new Promise<PoolTokens>((resolve, reject) => {
+    const timer = timers.setTimeout(() => {
+      reject(new Error(`getImmutables() read still pending after ${PENDING_READ_SHARE_MS}ms`));
+    }, remainingMs);
+    (timer as { unref?: () => void }).unref?.();
+    read.then(
+      (tokens) => {
+        timers.clearTimeout(timer);
+        resolve(tokens);
+      },
+      (error: unknown) => {
+        timers.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** Forgets every remembered pool token pair; the next path resolution re-reads. */
 export function clearPoolTokenCache(): void {
   poolTokensCache.clear();
@@ -81,8 +117,10 @@ export function clearPoolTokenCache(): void {
 async function readPoolTokens(publicClient: PublicClient, pool: Address): Promise<PoolTokens> {
   const key = `${clientKey(publicClient)}:${publicClient.chain?.id ?? ""}:${getAddress(pool)}`;
   const cached = poolTokensCache.get(key);
-  if (cached && (cached.settled || Date.now() - cached.startedAt < PENDING_READ_SHARE_MS)) {
-    return cached.read;
+  if (cached) {
+    if (cached.settled) return cached.read;
+    const remainingMs = cached.startedAt + PENDING_READ_SHARE_MS - Date.now();
+    if (remainingMs > 0) return joinPendingRead(cached.read, remainingMs);
   }
 
   const read = (async (): Promise<PoolTokens> => {

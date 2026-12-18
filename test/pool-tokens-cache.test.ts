@@ -163,6 +163,26 @@ describe("pool token cache", () => {
     void sharing;
   });
 
+  it("fails a caller that joined a hung read once the sharing window ends", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const { client, reads } = countingClient({ uid: freshUid(), chainId: 1, hangFirst: true });
+
+    void resolveZeroForOne(client, poolAB, tokenA, tokenB);
+    await Promise.resolve();
+    t.mock.timers.tick(4_000);
+    const joined = resolveZeroForOne(client, poolAB, tokenA, tokenB);
+    const settled = joined.then(
+      () => "resolved",
+      (error: Error) => error.message,
+    );
+    await Promise.resolve();
+    t.mock.timers.tick(6_000);
+
+    assert.match(await settled, /still pending after 10000ms/);
+    assert.equal(await resolveZeroForOne(client, poolAB, tokenA, tokenB), true);
+    assert.deepEqual(reads, [poolAB, poolAB]);
+  });
+
   it("still rejects a token that is not in the pool, from cached tokens", async () => {
     const { client, reads } = countingClient();
 
