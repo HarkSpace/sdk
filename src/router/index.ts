@@ -9,6 +9,7 @@
 export {
   encodeExactInputCalldata,
   encodeExactOutputCalldata,
+  clearPoolTokenCache,
   encodeZeroForOneBitMap,
   prepareExactInputCalldata,
   prepareExactOutputCalldata,

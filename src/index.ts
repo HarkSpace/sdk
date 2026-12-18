@@ -258,6 +258,7 @@ export {
   encodeExactOutputSingleThisPayerCalldata,
   encodeExactInputThisPayerCalldata,
   encodeExactOutputThisPayerCalldata,
+  clearPoolTokenCache,
   encodeZeroForOneBitMap,
   prepareExactInputSingleCalldata,
   prepareExactOutputSingleCalldata,

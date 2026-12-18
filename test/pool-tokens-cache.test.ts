@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress, type Address, type PublicClient } from "viem";
-import { resolveSwapPath, resolveZeroForOne } from "../src/swap/path.js";
+import { clearPoolTokenCache, resolveSwapPath, resolveZeroForOne } from "../src/swap/path.js";
 
 const tokenA = "0x0000000000000000000000000000000000000001";
 const tokenB = "0x0000000000000000000000000000000000000002";
@@ -15,13 +15,22 @@ const POOLS: Record<string, { token0: Address; token1: Address }> = {
 };
 
 /** A client that answers `getImmutables` and counts reads per pool. */
-function countingClient(options: { failFirst?: boolean } = {}) {
+function countingClient(
+  options: { failFirst?: boolean; hangFirst?: boolean; uid?: string; chainId?: number } = {},
+) {
   const reads: string[] = [];
   let failNext = options.failFirst ?? false;
+  let hangNext = options.hangFirst ?? false;
   const client = {
+    ...(options.uid ? { uid: options.uid } : {}),
+    ...(options.chainId ? { chain: { id: options.chainId } } : {}),
     readContract: async ({ address, functionName }: { address: string; functionName: string }) => {
       assert.equal(functionName, "getImmutables");
       reads.push(address.toLowerCase());
+      if (hangNext) {
+        hangNext = false;
+        return new Promise(() => {});
+      }
       if (failNext) {
         failNext = false;
         throw new Error("transient RPC failure");
@@ -32,6 +41,12 @@ function countingClient(options: { failFirst?: boolean } = {}) {
     },
   } as unknown as PublicClient;
   return { client, reads };
+}
+
+let uidCounter = 0;
+function freshUid(): string {
+  uidCounter += 1;
+  return `test-client-${uidCounter}`;
 }
 
 describe("pool token cache", () => {
@@ -93,6 +108,59 @@ describe("pool token cache", () => {
 
     assert.deepEqual(first.reads, [poolAB]);
     assert.deepEqual(second.reads, [poolAB]);
+  });
+
+  it("shares the cache between client objects with the same uid, as `extend` produces", async () => {
+    const uid = freshUid();
+    const first = countingClient({ uid, chainId: 1 });
+    // wagmi's getPublicClient returns a fresh `client.extend(...)` object per call.
+    const second = { ...first.client } as PublicClient;
+
+    await resolveZeroForOne(first.client, poolAB, tokenA, tokenB);
+    await resolveZeroForOne(second, poolAB, tokenA, tokenB);
+
+    assert.deepEqual(first.reads, [poolAB]);
+  });
+
+  it("keeps chains apart for one uid", async () => {
+    const uid = freshUid();
+    const mainnet = countingClient({ uid, chainId: 1 });
+    const base = countingClient({ uid, chainId: 8453 });
+
+    await resolveZeroForOne(mainnet.client, poolAB, tokenA, tokenB);
+    await resolveZeroForOne(base.client, poolAB, tokenA, tokenB);
+
+    assert.deepEqual(mainnet.reads, [poolAB]);
+    assert.deepEqual(base.reads, [poolAB]);
+  });
+
+  it("re-reads after clearPoolTokenCache", async () => {
+    const { client, reads } = countingClient({ uid: freshUid(), chainId: 1 });
+
+    await resolveZeroForOne(client, poolAB, tokenA, tokenB);
+    clearPoolTokenCache();
+    await resolveZeroForOne(client, poolAB, tokenA, tokenB);
+
+    assert.deepEqual(reads, [poolAB, poolAB]);
+  });
+
+  it("stops sharing a read that has not answered after the deadline", async (t) => {
+    let now = 1_000_000;
+    t.mock.method(Date, "now", () => now);
+    const { client, reads } = countingClient({ uid: freshUid(), chainId: 1, hangFirst: true });
+
+    const hung = resolveZeroForOne(client, poolAB, tokenA, tokenB);
+    now += 5_000;
+    const sharing = resolveZeroForOne(client, poolAB, tokenA, tokenB);
+    assert.deepEqual(reads, [poolAB]);
+
+    now += 6_000;
+    assert.equal(await resolveZeroForOne(client, poolAB, tokenA, tokenB), true);
+    assert.equal(await resolveZeroForOne(client, poolAB, tokenA, tokenB), true);
+    assert.deepEqual(reads, [poolAB, poolAB]);
+
+    void hung;
+    void sharing;
   });
 
   it("still rejects a token that is not in the pool, from cached tokens", async () => {

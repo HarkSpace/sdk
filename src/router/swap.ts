@@ -145,4 +145,4 @@ export function encodeExactOutputThisPayerCalldata(params: ExactOutputParams): H
   });
 }
 
-export { encodeZeroForOneBitMap } from "../swap/path.js";
+export { clearPoolTokenCache, encodeZeroForOneBitMap } from "../swap/path.js";

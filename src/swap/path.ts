@@ -23,35 +23,67 @@ export function encodeZeroForOneBitMap(zeroForOneDirections: readonly boolean[])
 
 type PoolTokens = { token0: Address; token1: Address };
 
+interface PoolTokensEntry {
+  read: Promise<PoolTokens>;
+  startedAt: number;
+  settled: boolean;
+}
+
+/** Most pools remembered before the oldest are dropped, across all clients. */
+const MAX_CACHED_POOLS = 4096;
+
 /**
- * Most pools remembered per client before the oldest are dropped, so a
- * long-lived process routing through many pools cannot grow without bound.
+ * How long callers keep sharing a read that has not answered. viem's `http`
+ * transport times out on its own, but an EIP-1193 `custom` transport (a
+ * wallet) has no timeout and can leave a request pending indefinitely; past
+ * this age the next caller starts a fresh read instead of waiting on it.
  */
-const MAX_CACHED_POOLS_PER_CLIENT = 1024;
+const PENDING_READ_SHARE_MS = 10_000;
 
 /**
  * A pool's token0 and token1 are fixed at deployment, so each pool's tokens are
- * read on-chain once per client and reused. Quote and route helpers call
- * `resolveSwapPath` on every quote refresh, and without the cache every refresh
- * re-read `getImmutables()` on every pool of the route.
+ * read on-chain once and reused. Quote and route helpers call `resolveSwapPath`
+ * on every quote refresh; without the cache every refresh re-read
+ * `getImmutables()` on every pool of the path.
  *
- * Keyed by the client object rather than by chain id: a local test chain (or a
- * fork) can redeploy a different pool at an address the cache has already seen,
- * and a fresh client for that chain starts with an empty cache. Concurrent
- * callers share one in-flight read; a failed read is not remembered.
+ * Keyed by the client's `uid`, which viem keeps across `client.extend(...)`, so
+ * the fresh object wagmi's `getPublicClient` returns on each call still hits,
+ * plus the client's chain id and the pool. Clients without a `uid` are keyed
+ * by object identity. Concurrent callers share one in-flight read; a failed
+ * read is forgotten.
+ *
+ * Call {@link clearPoolTokenCache} when a client can start answering for
+ * different state at the same addresses: a wallet-backed client after the
+ * wallet switches chains, or a test chain after a reset or redeploy.
  */
-const poolTokensByClient = new WeakMap<object, Map<Address, Promise<PoolTokens>>>();
+const poolTokensCache = new Map<string, PoolTokensEntry>();
+const anonymousClientKeys = new WeakMap<object, string>();
+let nextAnonymousClientKey = 0;
+
+function clientKey(publicClient: PublicClient): string {
+  const uid = (publicClient as { uid?: unknown }).uid;
+  if (typeof uid === "string" && uid.length > 0) return uid;
+
+  let key = anonymousClientKeys.get(publicClient);
+  if (!key) {
+    nextAnonymousClientKey += 1;
+    key = `anonymous:${nextAnonymousClientKey}`;
+    anonymousClientKeys.set(publicClient, key);
+  }
+  return key;
+}
+
+/** Forgets every remembered pool token pair; the next path resolution re-reads. */
+export function clearPoolTokenCache(): void {
+  poolTokensCache.clear();
+}
 
 async function readPoolTokens(publicClient: PublicClient, pool: Address): Promise<PoolTokens> {
-  let cache = poolTokensByClient.get(publicClient);
-  if (!cache) {
-    cache = new Map();
-    poolTokensByClient.set(publicClient, cache);
+  const key = `${clientKey(publicClient)}:${publicClient.chain?.id ?? ""}:${getAddress(pool)}`;
+  const cached = poolTokensCache.get(key);
+  if (cached && (cached.settled || Date.now() - cached.startedAt < PENDING_READ_SHARE_MS)) {
+    return cached.read;
   }
-
-  const key = getAddress(pool);
-  const cached = cache.get(key);
-  if (cached) return cached;
 
   const read = (async (): Promise<PoolTokens> => {
     const imm = (await publicClient.readContract({
@@ -61,15 +93,23 @@ async function readPoolTokens(publicClient: PublicClient, pool: Address): Promis
     })) as PoolTokens;
     return { token0: imm.token0, token1: imm.token1 };
   })();
+  const entry: PoolTokensEntry = { read, startedAt: Date.now(), settled: false };
 
-  if (cache.size >= MAX_CACHED_POOLS_PER_CLIENT) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
+  poolTokensCache.delete(key);
+  if (poolTokensCache.size >= MAX_CACHED_POOLS) {
+    const oldest = poolTokensCache.keys().next().value;
+    if (oldest !== undefined) poolTokensCache.delete(oldest);
   }
-  cache.set(key, read);
-  read.catch(() => {
-    if (cache.get(key) === read) cache.delete(key);
-  });
+  poolTokensCache.set(key, entry);
+
+  read.then(
+    () => {
+      entry.settled = true;
+    },
+    () => {
+      if (poolTokensCache.get(key) === entry) poolTokensCache.delete(key);
+    },
+  );
 
   return read;
 }
