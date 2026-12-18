@@ -16,7 +16,13 @@ const POOLS: Record<string, { token0: Address; token1: Address }> = {
 
 /** A client that answers `getImmutables` and counts reads per pool. */
 function countingClient(
-  options: { failFirst?: boolean; hangFirst?: boolean; uid?: string; chainId?: number } = {},
+  options: {
+    failFirst?: boolean;
+    hangFirst?: boolean;
+    uid?: string;
+    chainId?: number;
+    transportType?: string;
+  } = {},
 ) {
   const reads: string[] = [];
   let failNext = options.failFirst ?? false;
@@ -24,6 +30,7 @@ function countingClient(
   const client = {
     ...(options.uid ? { uid: options.uid } : {}),
     ...(options.chainId ? { chain: { id: options.chainId } } : {}),
+    ...(options.transportType ? { transport: { type: options.transportType } } : {}),
     readContract: async ({ address, functionName }: { address: string; functionName: string }) => {
       assert.equal(functionName, "getImmutables");
       reads.push(address.toLowerCase());
@@ -181,6 +188,32 @@ describe("pool token cache", () => {
     assert.match(await settled, /still pending after 10000ms/);
     assert.equal(await resolveZeroForOne(client, poolAB, tokenA, tokenB), true);
     assert.deepEqual(reads, [poolAB, poolAB]);
+  });
+
+  it("reads live on every call through a wallet-backed (custom) transport", async () => {
+    const { client, reads } = countingClient({
+      uid: freshUid(),
+      chainId: 1,
+      transportType: "custom",
+    });
+
+    await resolveZeroForOne(client, poolAB, tokenA, tokenB);
+    await resolveZeroForOne(client, poolAB, tokenA, tokenB);
+
+    assert.deepEqual(reads, [poolAB, poolAB]);
+  });
+
+  it("caches through an http transport", async () => {
+    const { client, reads } = countingClient({
+      uid: freshUid(),
+      chainId: 1,
+      transportType: "http",
+    });
+
+    await resolveZeroForOne(client, poolAB, tokenA, tokenB);
+    await resolveZeroForOne(client, poolAB, tokenA, tokenB);
+
+    assert.deepEqual(reads, [poolAB]);
   });
 
   it("still rejects a token that is not in the pool, from cached tokens", async () => {

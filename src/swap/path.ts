@@ -56,10 +56,10 @@ const PENDING_READ_SHARE_MS = 10_000;
  * `eth_chainId` call per quote this cache exists to save). On deployed chains a
  * pool address cannot hold different tokens: the factory's CREATE2 init code
  * includes token0 and token1, and the deployer has the same address on every
- * chain. Call {@link clearPoolTokenCache} when a client can start answering for
- * different state at the same addresses: a wallet-backed client after the
- * wallet switches chains (an address that is a pool on one chain may be empty
- * on the other), or a local chain after a reset or redeploy.
+ * chain. Wallet-backed (`custom` transport) clients, which follow the wallet
+ * across chain switches, are never cached. Call {@link clearPoolTokenCache}
+ * when a client can start answering for different state at the same
+ * addresses, such as a local chain after a reset or redeploy.
  */
 const poolTokensCache = new Map<string, PoolTokensEntry>();
 const anonymousClientKeys = new WeakMap<object, string>();
@@ -114,7 +114,25 @@ export function clearPoolTokenCache(): void {
   poolTokensCache.clear();
 }
 
+function readPoolTokensUncached(publicClient: PublicClient, pool: Address): Promise<PoolTokens> {
+  return (async (): Promise<PoolTokens> => {
+    const imm = (await publicClient.readContract({
+      address: pool,
+      abi: POOL_ABI,
+      functionName: "getImmutables",
+    })) as PoolTokens;
+    return { token0: imm.token0, token1: imm.token1 };
+  })();
+}
+
 async function readPoolTokens(publicClient: PublicClient, pool: Address): Promise<PoolTokens> {
+  // A wallet-backed (`custom`, EIP-1193) client follows the wallet across chain
+  // switches while keeping the `chain` it was created with, so nothing in the
+  // key would notice the switch: read live, as before the cache existed.
+  if ((publicClient as { transport?: { type?: unknown } }).transport?.type === "custom") {
+    return readPoolTokensUncached(publicClient, pool);
+  }
+
   const key = `${clientKey(publicClient)}:${publicClient.chain?.id ?? ""}:${getAddress(pool)}`;
   const cached = poolTokensCache.get(key);
   if (cached) {
@@ -123,14 +141,7 @@ async function readPoolTokens(publicClient: PublicClient, pool: Address): Promis
     if (remainingMs > 0) return joinPendingRead(cached.read, remainingMs);
   }
 
-  const read = (async (): Promise<PoolTokens> => {
-    const imm = (await publicClient.readContract({
-      address: pool,
-      abi: POOL_ABI,
-      functionName: "getImmutables",
-    })) as PoolTokens;
-    return { token0: imm.token0, token1: imm.token1 };
-  })();
+  const read = readPoolTokensUncached(publicClient, pool);
   const entry: PoolTokensEntry = { read, startedAt: Date.now(), settled: false };
 
   poolTokensCache.delete(key);
