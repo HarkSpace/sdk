@@ -33,10 +33,11 @@ interface PoolTokensEntry {
 const MAX_CACHED_POOLS = 4096;
 
 /**
- * How long callers keep sharing a read that has not answered. viem's `http`
- * transport times out on its own, but an EIP-1193 `custom` transport (a
- * wallet) has no timeout and can leave a request pending indefinitely; past
- * this age the next caller starts a fresh read instead of waiting on it.
+ * How long a read that has not answered is shared with new callers. viem's
+ * http and webSocket transports time out on their own, so a shared read
+ * normally settles and callers that joined it get its answer. If a client was
+ * configured without a timeout, callers arriving after this window start a
+ * fresh read instead of joining one that may never answer.
  */
 const PENDING_READ_SHARE_MS = 10_000;
 
@@ -78,37 +79,6 @@ function clientKey(publicClient: PublicClient): string {
   return key;
 }
 
-/** Timers exist in every runtime the SDK targets, but the SDK compiles without DOM or Node types. */
-const timers = globalThis as unknown as {
-  setTimeout(callback: () => void, ms: number): unknown;
-  clearTimeout(timer: unknown): void;
-};
-
-/**
- * Waits on another caller's in-flight read, but no longer than the rest of its
- * sharing window: a joined caller fails then (and its next call starts a fresh
- * read) rather than waiting forever on a request a wallet never answers. The
- * caller that started the read waits on it as before.
- */
-function joinPendingRead(read: Promise<PoolTokens>, remainingMs: number): Promise<PoolTokens> {
-  return new Promise<PoolTokens>((resolve, reject) => {
-    const timer = timers.setTimeout(() => {
-      reject(new Error(`getImmutables() read still pending after ${PENDING_READ_SHARE_MS}ms`));
-    }, remainingMs);
-    (timer as { unref?: () => void }).unref?.();
-    read.then(
-      (tokens) => {
-        timers.clearTimeout(timer);
-        resolve(tokens);
-      },
-      (error: unknown) => {
-        timers.clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
 /** Forgets every remembered pool token pair; the next path resolution re-reads. */
 export function clearPoolTokenCache(): void {
   poolTokensCache.clear();
@@ -135,10 +105,8 @@ async function readPoolTokens(publicClient: PublicClient, pool: Address): Promis
 
   const key = `${clientKey(publicClient)}:${publicClient.chain?.id ?? ""}:${getAddress(pool)}`;
   const cached = poolTokensCache.get(key);
-  if (cached) {
-    if (cached.settled) return cached.read;
-    const remainingMs = cached.startedAt + PENDING_READ_SHARE_MS - Date.now();
-    if (remainingMs > 0) return joinPendingRead(cached.read, remainingMs);
+  if (cached && (cached.settled || Date.now() - cached.startedAt < PENDING_READ_SHARE_MS)) {
+    return cached.read;
   }
 
   const read = readPoolTokensUncached(publicClient, pool);

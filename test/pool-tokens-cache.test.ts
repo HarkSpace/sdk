@@ -170,24 +170,30 @@ describe("pool token cache", () => {
     void sharing;
   });
 
-  it("fails a caller that joined a hung read once the sharing window ends", async (t) => {
+  it("lets a caller that joined a slow read wait for its answer", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
-    const { client, reads } = countingClient({ uid: freshUid(), chainId: 1, hangFirst: true });
+    let answer: (value: unknown) => void = () => {};
+    const reads: string[] = [];
+    const client = {
+      uid: freshUid(),
+      chain: { id: 1 },
+      transport: { type: "http" },
+      readContract: ({ address }: { address: string }) => {
+        reads.push(address.toLowerCase());
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+    } as unknown as PublicClient;
 
-    void resolveZeroForOne(client, poolAB, tokenA, tokenB);
-    await Promise.resolve();
+    const first = resolveZeroForOne(client, poolAB, tokenA, tokenB);
     t.mock.timers.tick(4_000);
     const joined = resolveZeroForOne(client, poolAB, tokenA, tokenB);
-    const settled = joined.then(
-      () => "resolved",
-      (error: Error) => error.message,
-    );
-    await Promise.resolve();
-    t.mock.timers.tick(6_000);
+    t.mock.timers.tick(8_000);
+    answer(POOLS[poolAB]);
 
-    assert.match(await settled, /still pending after 10000ms/);
-    assert.equal(await resolveZeroForOne(client, poolAB, tokenA, tokenB), true);
-    assert.deepEqual(reads, [poolAB, poolAB]);
+    assert.deepEqual(await Promise.all([first, joined]), [true, true]);
+    assert.deepEqual(reads, [poolAB]);
   });
 
   it("reads live on every call through a wallet-backed (custom) transport", async () => {
