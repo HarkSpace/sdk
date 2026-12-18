@@ -21,17 +21,57 @@ export function encodeZeroForOneBitMap(zeroForOneDirections: readonly boolean[])
   return bitmap;
 }
 
-async function readPoolTokens(
-  publicClient: PublicClient,
-  pool: Address,
-): Promise<{ token0: Address; token1: Address }> {
-  const imm = (await publicClient.readContract({
-    address: pool,
-    abi: POOL_ABI,
-    functionName: "getImmutables",
-  })) as { token0: Address; token1: Address };
+type PoolTokens = { token0: Address; token1: Address };
 
-  return { token0: imm.token0, token1: imm.token1 };
+/**
+ * Most pools remembered per client before the oldest are dropped, so a
+ * long-lived process routing through many pools cannot grow without bound.
+ */
+const MAX_CACHED_POOLS_PER_CLIENT = 1024;
+
+/**
+ * A pool's token0 and token1 are fixed at deployment, so each pool's tokens are
+ * read on-chain once per client and reused. Quote and route helpers call
+ * `resolveSwapPath` on every quote refresh, and without the cache every refresh
+ * re-read `getImmutables()` on every pool of the route.
+ *
+ * Keyed by the client object rather than by chain id: a local test chain (or a
+ * fork) can redeploy a different pool at an address the cache has already seen,
+ * and a fresh client for that chain starts with an empty cache. Concurrent
+ * callers share one in-flight read; a failed read is not remembered.
+ */
+const poolTokensByClient = new WeakMap<object, Map<Address, Promise<PoolTokens>>>();
+
+async function readPoolTokens(publicClient: PublicClient, pool: Address): Promise<PoolTokens> {
+  let cache = poolTokensByClient.get(publicClient);
+  if (!cache) {
+    cache = new Map();
+    poolTokensByClient.set(publicClient, cache);
+  }
+
+  const key = getAddress(pool);
+  const cached = cache.get(key);
+  if (cached) return cached;
+
+  const read = (async (): Promise<PoolTokens> => {
+    const imm = (await publicClient.readContract({
+      address: pool,
+      abi: POOL_ABI,
+      functionName: "getImmutables",
+    })) as PoolTokens;
+    return { token0: imm.token0, token1: imm.token1 };
+  })();
+
+  if (cache.size >= MAX_CACHED_POOLS_PER_CLIENT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, read);
+  read.catch(() => {
+    if (cache.get(key) === read) cache.delete(key);
+  });
+
+  return read;
 }
 
 function zeroForOneFromTokenIn(tokenIn: Address, token0: Address, token1: Address): boolean {

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Pool tokens are read once per client** — `resolveSwapPath`, and everything built on it (`routeToExact{Input,Output}Params`, `prepareExact{Input,Output}FromRoute`, `buildExact{Input,Output}{Single,}Params`, `quoteLive*` and `quoteHypothetical*`), now remembers each pool's `token0`/`token1` per `PublicClient` instead of calling `getImmutables()` on every pool of the path on every call. A pool's tokens are fixed at deployment, so the result cannot go stale. The swap direction is still derived from the pool on-chain, never from a route response. Concurrent calls share one read, a failed read is not remembered, and each client keeps at most 1,024 pools. A frontend refreshing a quote every couple of seconds made one `getImmutables()` call per pool per refresh; it now makes one per pool per page load.
+
 ## [0.9.0] - 2026-12-12
 
 ### Breaking changes
